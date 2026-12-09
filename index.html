@@ -119,12 +119,30 @@ textarea{width:100%;min-height:90px;font-size:13px;border-radius:10px;border:1px
 #cv{display:block;border-radius:6px;box-shadow:0 2px 0 #0002,0 12px 30px #0003;touch-action:none}
 .foot{display:flex;gap:8px;padding:10px 14px 14px}
 .foot button{flex:1}
+#done{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#fx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.dc{position:relative;text-align:center;padding:24px 20px;width:min(100%,420px);animation:rise .6s .35s both cubic-bezier(.2,.8,.2,1)}
+.dk{margin:0;color:var(--mute);font-size:15px;letter-spacing:.2em}
+.dt{margin:2px 0 18px;font-size:64px;line-height:1;font-weight:900;animation:stamp .5s .2s both cubic-bezier(.3,1.6,.5,1)}
+.dg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.dg div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px}
+.dg b{display:block;font-size:26px;font-weight:900;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dg span{font-size:13px;color:var(--mute)}
+.dn{color:var(--mute);font-size:14px;margin:0 0 16px}
+@keyframes stamp{from{opacity:0;transform:scale(2.4)}to{opacity:1;transform:none}}
+@keyframes rise{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+.bw{position:relative}
+#drill.fin .foot,#drill.fin .turn,#drill.fin .bar{visibility:hidden}
 </style>
 <section id="drill" class="hide">
   <div class="hud"><div><b id="hN">0</b><span>/ 2000</span></div><div><b id="hP">–</b><span>問/時</span></div><div><b id="hA">–</b><span>正答</span></div></div>
   <div class="bar"><i id="tb"></i></div>
   <div class="turn"><span class="st" id="tSt"></span><span id="tTx">黒番</span><small id="tC"></small></div>
-  <div class="bw" id="bw"><canvas id="cv"></canvas><div id="done" class="hide" style="text-align:center;padding:24px;max-width:22em"><b style="font-size:22px">今日の分はここまで</b><p style="color:var(--mute)">選んでいる問題集で、今日出せる問題はすべて出しました。復習待ちの問題は明日以降に出ます。問題集を増やすと続けられます。</p></div></div>
+  <div class="bw" id="bw"><canvas id="cv"></canvas><div id="done" class="hide"><canvas id="fx"></canvas><div class="dc">
+    <p class="dk">本日の課題</p><h2 class="dt">完了</h2>
+    <div class="dg" id="dStats"></div>
+    <p class="dn" id="dNote"></p>
+    <button class="go" id="doneHome">ホームへ戻る</button></div></div></div>
   <div class="foot"><button id="skipBtn">わからない</button><button id="endBtn">中断</button></div>
 </section>
 
@@ -313,6 +331,7 @@ function grade(ok,dt){
   ensureDay();
   const id=cur.p.id,r=PROG[id]||(PROG[id]={b:0,d:0,n:0,w:0}),retry=!!DAY.wr[id];
   r.n++;Q.n++;DAY.n++;DAY.t+=dt;DAY.seen[id]=(DAY.seen[id]||0)+1;
+  if(ok){DAY.st=(DAY.st||0)+1;DAY.best=Math.max(DAY.best||0,DAY.st)}else DAY.st=0;
   if(ok){Q.ok++;DAY.ok++;r.b=retry?0:dt<=CFG.target?Math.min(Math.max(r.b,0)+1,7):Math.max(r.b,1)}
   else{r.w++;r.b=0;DAY.wr[id]=(DAY.wr[id]||0)+1;if(DAY.wr[id]<=2){Q.re.push({id,at:Q.n+5,path:cur.path.slice()});Q.re.sort((a,b)=>a.at-b.at)}}
   r.d=dayStart()+INT[r.b]*864e5;
@@ -340,7 +359,7 @@ function next(){
   const cc=c=>sw?(c==='B'?'W':'B'):c;
   const all=new Set();(function walk(ns){for(const n of ns){all.add(key(n[0].slice(1)));walk(n[2])}})(p.T);
   cur={p,st,key,cc,kids:p.T,col:cc(p.P),all,last:null,path:[],force:pk.force||null,t0:performance.now()};
-  $('done').classList.add('hide');cv.classList.remove('hide');
+  $('done').classList.add('hide');$('drill').classList.remove('fin');cv.classList.remove('hide');
   region();draw();
   $('tSt').style.background=cur.col==='B'?'#111':'#f6f3ec';$('tTx').textContent=cur.col==='B'?'黒番':'白番';
   $('tC').textContent=p.c||p.col;
@@ -385,7 +404,37 @@ function draw(marks){
     for(const n of goodKids()){const k=cur.key(n[0].slice(1));if(cur.st.has(k))continue;const[x,y]=k.split(',').map(Number);stone(x,y,cur.col,.9);const[X,Y]=px(x,y);cx.strokeStyle='#2f7d4f';cx.lineWidth=cell*.09;cx.beginPath();cx.arc(X,Y,cell*.3,0,7);cx.stroke()}
   }
 }
-function done(){cur=null;lock=0;cv.classList.add('hide');$('done').classList.remove('hide');$('tTx').textContent='';$('tC').textContent='';$('tSt').style.background='transparent';$('tb').style.width='0'}
+// 今日の分を解き終えたときの完了画面: 石が降る演出・石音・今日の成績
+function done(){
+  cur=null;lock=0;cv.classList.add('hide');$('drill').classList.add('fin');$('done').classList.remove('hide');
+  const acc=DAY.n?Math.round(DAY.ok/DAY.n*100):0,avg=DAY.n?DAY.t/DAY.n:0,h=elapsed()/36e5;
+  const tmr=dayStart()+2*864e5,next=mkPool().filter(p=>PROG[p.id]&&PROG[p.id].d<tmr).length;
+  $('dStats').innerHTML=[[DAY.n+'問','今日解いた数'],[acc+'%','正答率'],[avg.toFixed(1)+'秒','平均時間'],[(DAY.best||0)+'問','最高連続正解']].map(([v,l])=>`<div><b>${esc(v)}</b><span>${l}</span></div>`).join('');
+  $('dNote').textContent=(Q&&Q.n>=5?`ペース ${Math.round(Q.n/h).toLocaleString()}問/時 ・ `:'')+`明日の復習 ${next}問`;
+  if(DAY.n>0){stoneRain(acc);chime()}
+}
+let fxRaf=0;
+function stoneRain(acc){
+  const c=$('fx'),g=c.getContext('2d'),dpr=devicePixelRatio||1,W=c.clientWidth,H=c.clientHeight;
+  c.width=W*dpr;c.height=H*dpr;g.setTransform(dpr,0,0,dpr,0,0);
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  const r=Math.max(9,Math.min(W,H)/26),n=24+Math.round(acc/2),S=[];
+  for(let i=0;i<n;i++)S.push({x:Math.random()*W,y:-r-Math.random()*H*1.2,vx:(Math.random()-.5)*1.2,vy:0,b:Math.random()<.5,rest:0});
+  const t0=performance.now();cancelAnimationFrame(fxRaf);
+  (function step(t){g.clearRect(0,0,W,H);let live=0;
+    for(const p of S){if(p.rest<2){p.vy+=.45;p.x+=p.vx;p.y+=p.vy;if(p.y>H-r){p.y=H-r;p.vy*=-.38;p.vx*=.7;if(Math.abs(p.vy)<1.2){p.vy=0;p.rest++}}live++}
+      const gr=g.createRadialGradient(p.x-r*.35,p.y-r*.35,r*.1,p.x,p.y,r);
+      if(p.b){gr.addColorStop(0,'#555');gr.addColorStop(1,'#0b0b0b')}else{gr.addColorStop(0,'#fff');gr.addColorStop(1,'#d6d0c4')}
+      g.fillStyle=gr;g.beginPath();g.arc(p.x,p.y,r,0,7);g.fill();if(!p.b){g.strokeStyle='#0003';g.lineWidth=1;g.stroke()}}
+    if(live&&t-t0<6000)fxRaf=requestAnimationFrame(step)})(t0);
+}
+// 碁石を打つような短い音を数回(最後の一手のタップ中なので音を出せる)
+function chime(){try{const A=window.AudioContext||window.webkitAudioContext;if(!A)return;const ac=new A();
+  [0,.14,.26,.7].forEach((d,i)=>{const len=.06,buf=ac.createBuffer(1,ac.sampleRate*len,ac.sampleRate),ch=buf.getChannelData(0);
+    for(let k=0;k<ch.length;k++)ch[k]=(Math.random()*2-1)*Math.exp(-k/(ac.sampleRate*.006));
+    const src=ac.createBufferSource(),f=ac.createBiquadFilter(),v=ac.createGain();src.buffer=buf;f.type='bandpass';f.frequency.value=i===3?1800:2600;f.Q.value=4;v.gain.value=i===3?.9:.6;
+    src.connect(f).connect(v).connect(ac.destination);src.start(ac.currentTime+d)});
+  setTimeout(()=>ac.close(),1500)}catch(_){}}
 function fail(bad){
   lock=1;draw({bad});
   if(CFG.wrong>0)wrongT=setTimeout(next,CFG.wrong);
@@ -405,8 +454,9 @@ cv.addEventListener('pointerdown',e=>{
   if(!cur.kids.some(n=>n[1]&&n[0][0]===cur.p.P)){grade(true,dt);next();cv.animate([{boxShadow:'0 0 0 6px #2f7d4f'},{boxShadow:'0 0 0 6px #2f7d4f',offset:.75},{boxShadow:'0 0 0 6px #2f7d4f00'}],{duration:300})}
   else draw();
 },{passive:false});
+$('doneHome').onclick=()=>$('endBtn').click();
 $('skipBtn').onclick=()=>{if(!cur)return;if(lock){next();return}grade(false,(performance.now()-cur.t0)/1000);fail(null)};
-$('endBtn').onclick=()=>{clearTimeout(wrongT);cancelAnimationFrame(raf);saveAll();SESS=JSON.parse(JSON.stringify({fresh:Q.fresh,re:Q.re,rc:Q.rc,n:Q.n,ok:Q.ok,act:elapsed(),pend:!lock?cur.p.id:null}));Q=null;cur=null;$('drill').classList.add('hide');$('home').classList.remove('hide');renderHome()};
+$('endBtn').onclick=()=>{clearTimeout(wrongT);cancelAnimationFrame(raf);saveAll();SESS=JSON.parse(JSON.stringify({fresh:Q.fresh,re:Q.re,rc:Q.rc,n:Q.n,ok:Q.ok,act:elapsed(),pend:!lock&&cur?cur.p.id:null}));Q=null;cur=null;cancelAnimationFrame(fxRaf);$('drill').classList.remove('fin');$('drill').classList.add('hide');$('home').classList.remove('hide');renderHome()};
 let raf=0;
 function tick(){raf=requestAnimationFrame(tick);if(!cur||!Q)return;
   const dt=(performance.now()-cur.t0)/1000,lim=CFG.limit||CFG.target*2;
