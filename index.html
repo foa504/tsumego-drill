@@ -71,11 +71,12 @@ textarea{width:100%;min-height:90px;font-size:13px;border-radius:10px;border:1px
   <h2>問題を読み込む</h2>
   <div class="row">
     <button id="gggBtn">Go Game Guruの問題を追加(422問・手順つき)</button>
-    <button id="impBtn">ファイルを選ぶ(.zip / .json / .sgf)</button>
-    <input type="file" id="impFile" class="hide" multiple accept=".zip,.json,.sgf,application/zip,application/json">
+    <button id="impBtn">ファイルを選ぶ(.zip / .sgf / .gz / .json)</button>
+    <input type="file" id="impFile" class="hide" multiple accept=".zip,.json,.sgf,.gz,application/zip,application/json,application/gzip">
   </div>
   <div id="msg"></div>
   <p class="note">GitHubの「sanderland/tsumego」リポジトリの「Code → Download ZIP」で得たZIPをそのまま選ぶと、フォルダ名ごとに問題集として登録されます。ただしこの問題集には初手しか収録されていないので、1手で判定します。</p>
+  <p class="note">u-go.net の古典問題集(碁経衆妙・玄玄碁経・官子譜)は、配布されているZIPやsgf.gzをそのまま選べます。1つのファイルに入った問題が1問ずつに分かれて登録されます。</p>
   <p class="note">SGFは分岐をたどって判定します。相手の応手は即座に打たれ、「Correct」「正解」などのコメントがある手順の終点まで打てば正解です。Go Game Guruの問題: © gogameguru.com、<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.ja">CC BY-NC-SA 4.0</a>(<a href="https://github.com/gogameguru/go-problems">原典</a>)。</p>
 
   <h2>設定</h2>
@@ -143,20 +144,30 @@ function sgfParse(t){
   function tree(){i++;const seq=[],vars=[];while(i<n){ws();const c=t[i];if(c===';'){i++;seq.push(node())}else if(c==='(')vars.push(tree());else if(c===')'){i++;break}else i++}return{seq,vars}}
   while(i<n&&t[i]!=='(')i++;return i<n?tree():null;
 }
+function sgfParseAll(t){const out=[];let i=0;
+  // 1ファイルに何問も入った形式: 最上位の ( … ) ごとに切り出す
+  while(true){const s=t.indexOf('(',i);if(s<0)break;let d=0,j=s,inV=false;
+    for(;j<t.length;j++){const c=t[j];if(inV){if(c==='\\')j++;else if(c===']')inV=false}else if(c==='[')inV=true;else if(c==='(')d++;else if(c===')'){d--;if(d===0)break}}
+    const tr=sgfParse(t.slice(s,j+1));if(tr)out.push(tr);i=j+1}
+  return out}
 function pts(arr){const o=[];for(const v of arr||[]){if(v.length===5&&v[2]===':'){const[a,b]=[v.slice(0,2),v.slice(3)];for(let x=Math.min(a.charCodeAt(0),b.charCodeAt(0));x<=Math.max(a.charCodeAt(0),b.charCodeAt(0));x++)for(let y=Math.min(a.charCodeAt(1),b.charCodeAt(1));y<=Math.max(a.charCodeAt(1),b.charCodeAt(1));y++)o.push(String.fromCharCode(x,y))}else if(v.length===2)o.push(v)}return o}
 const RIGHT=/correct|right|正解/i,NOTRIGHT=/incorrect|not correct|wrong|失敗/i;
 function buildTree(tr){
-  const root=tr.seq[0]||{};let marked=false;
+  let k=0;const root={};while(k<tr.seq.length&&!tr.seq[k].B&&!tr.seq[k].W){for(const key of['AB','AW','C'])if(tr.seq[k][key])root[key]=(root[key]||[]).concat(tr.seq[k][key]);k++}
+  let marked=false,badMark=false;
   function chain(t,idx){
     if(idx>=t.seq.length)return t.vars.flatMap(v=>chain(v,0));
     const p=t.seq[idx],rest=chain(t,idx+1),mv=p.B?'B'+p.B[0]:p.W?'W'+p.W[0]:'';
     if(mv.length!==3||!/^[BW][a-s]{2}$/.test(mv))return rest;
     const c=(p.C||[''])[0],ok=RIGHT.test(c)&&!NOTRIGHT.test(c);if(ok)marked=true;
-    return[[mv,ok?1:0,rest,!!(p.BM||p.WV)]];
+    const bad=!!(p.BM||p.WV||(p.TR&&p.TR.includes(mv.slice(1))));if(bad)badMark=true;
+    return[[mv,ok?1:0,rest,bad]];
   }
-  const T=chain(tr,1);if(!T.length)return null;const P=T[0][0][0];
+  const T=chain(tr,k);if(!T.length)return null;const P=T[0][0][0];
+  // 分岐のない1本道、または失敗手に印がある問題集では、相手の手で終わる手順も正解
+  const branchy=(function b(ns){return ns.length>1||ns.some(n=>b(n[2]))})(T);
   const fin=nd=>{const k=nd[2];for(const c of k)fin(c);const bad=nd[3];nd.length=3;if(bad){nd[1]=0;return}
-    nd[1]=k.length?(k.some(c=>c[1])?1:0):(marked?nd[1]:(nd[0][0]===P?1:0))};
+    nd[1]=k.length?(k.some(c=>c[1])?1:0):(marked?nd[1]:(!branchy||badMark||nd[0][0]===P?1:0))};
   for(const nd of T)fin(nd);
   if(!T.some(nd=>nd[1]&&nd[0][0]===P))return null;
   return{AB:pts(root.AB),AW:pts(root.AW),P,T,c:((root.C||[''])[0]).split('\n')[0].replace(/^.*to play\.?$/i,'').slice(0,40)};
@@ -208,11 +219,17 @@ function fromJson(o,path){
   const P=o.SOL[0][0]==='W'?'W':'B',S=o.SOL.map(s=>s[1]).filter(s=>/^[a-s]{2}$/.test(s||''));if(!S.length)return null;
   return{id:cat+'/'+col+'/'+file,cat,col,AB:o.AB||[],AW:o.AW||[],P,T:S.map(s=>[P+s,1,[]]),c:''};
 }
+const CLASSIC={'qjzm-a':'碁経衆妙','qjzm':'碁経衆妙(問題のみ)','xxqj':'玄玄碁経','gzp1':'官子譜 1','gzp2':'官子譜 2','gzp3':'官子譜 3','xuanlan':'玄覧'};
+// 戻り値は問題の配列(1ファイルに複数問あれば分割)
 function fromSgf(t,path){
-  const b=buildTree(sgfParse(t));if(!b)return null;
-  const parts=path.split('/').filter(Boolean),file=parts.pop()||'';
-  const col=parts.pop()||'SGF',cat=parts.pop()||'SGF';
-  return{...b,id:'sgf/'+cat+'/'+col+'/'+file,cat,col};
+  const parts=path.split('/').filter(Boolean),file=parts.pop()||'',stem=file.replace(/\.sgf(\.gz)?$/i,'');
+  let cat,col;
+  if(parts.length>=2){col=parts.pop();cat=parts.pop()}
+  else{cat=CLASSIC[stem]?'古典':'SGF';col=CLASSIC[stem]||stem}
+  // 説明文の中の ( … ) などは除き、問題だけで番号を振る。.sgf.gz も .sgf と同じ問題として扱う
+  const trees=sgfParseAll(t).filter(tr=>tr.seq.length),out=[],fname=file.replace(/\.gz$/i,'');
+  trees.forEach((tr,i)=>{const b=buildTree(tr);if(b)out.push({...b,id:'sgf/'+cat+'/'+col+'/'+fname+(trees.length>1?'#'+(i+1):''),cat,col})});
+  return out;
 }
 async function addProblems(list){
   const seen=new Set(P.map(p=>p.id));let add=0;
@@ -224,7 +241,7 @@ async function addProblems(list){
 $('impBtn').onclick=()=>$('impFile').click();
 $('gggBtn').onclick=async()=>{
   try{msg('追加しています…');await new Promise(r=>setTimeout(r));const a=JSON.parse($('gggData').textContent);
-    const n=await addProblems(a.map(x=>{try{return fromSgf(x.s,x.p)}catch(_){return null}}));msg(`${n}問を追加しました。`);renderHome()}
+    const n=await addProblems(a.flatMap(x=>{try{return fromSgf(x.s,x.p)}catch(_){return[]}}));msg(`${n}問を追加しました。`);renderHome()}
   catch(e){msg('取得できませんでした: '+e.message)}
 };
 $('impFile').onchange=async e=>{
@@ -234,11 +251,12 @@ $('impFile').onchange=async e=>{
       if(/\.zip$/i.test(f.name)){
         if(!window.JSZip){msg('ZIPの読み込み部品を取得できませんでした。通信状態を確認してください。');return}
         msg('ZIPを開いています…');const z=await JSZip.loadAsync(f);
-        const ents=Object.values(z.files).filter(x=>!x.dir&&/\.(json|sgf)$/i.test(x.name));
+        const ents=Object.values(z.files).filter(x=>!x.dir&&/\.(json|sgf)$/i.test(x.name)&&!/(^|\/)__MACOSX\//.test(x.name));
         for(let i=0;i<ents.length;i++){const x=ents[i];const t=await x.async('string');
-          try{out.push(/\.json$/i.test(x.name)?fromJson(JSON.parse(t),x.name):fromSgf(t,x.name))}catch(_){}
+          try{if(/\.json$/i.test(x.name))out.push(fromJson(JSON.parse(t),x.name));else out.push(...fromSgf(t,x.name))}catch(_){}
           if(i%400===0){msg(`読み込み中 ${i} / ${ents.length}`);await new Promise(r=>setTimeout(r))}}
-      }else{const t=await f.text();out.push(/\.json$/i.test(f.name)?fromJson(JSON.parse(t),'読み込み/'+f.name):fromSgf(t,'読み込み/'+f.name))}
+      }else if(/\.gz$/i.test(f.name)){const t=await new Response(f.stream().pipeThrough(new DecompressionStream('gzip'))).text();out.push(...fromSgf(t,f.name))}
+      else{const t=await f.text();if(/\.json$/i.test(f.name))out.push(fromJson(JSON.parse(t),'読み込み/'+f.name));else out.push(...fromSgf(t,f.name))}
     }
     const n=await addProblems(out);msg(`${n}問を追加しました。`);renderHome();
   }catch(err){msg('読み込めませんでした: '+err.message)}
