@@ -123,7 +123,7 @@ textarea{width:100%;min-height:90px;font-size:13px;border-radius:10px;border:1px
   <div class="hud"><div><b id="hN">0</b><span>/ 2000</span></div><div><b id="hP">–</b><span>問/時</span></div><div><b id="hA">–</b><span>正答</span></div></div>
   <div class="bar"><i id="tb"></i></div>
   <div class="turn"><span class="st" id="tSt"></span><span id="tTx">黒番</span><small id="tC"></small></div>
-  <div class="bw" id="bw"><canvas id="cv"></canvas></div>
+  <div class="bw" id="bw"><canvas id="cv"></canvas><div id="done" class="hide" style="text-align:center;padding:24px;max-width:22em"><b style="font-size:22px">今日の分はここまで</b><p style="color:var(--mute)">選んでいる問題集で、今日出せる問題はすべて出しました。復習待ちの問題は明日以降に出ます。問題集を増やすと続けられます。</p></div></div>
   <div class="foot"><button id="skipBtn">わからない</button><button id="endBtn">中断</button></div>
 </section>
 
@@ -133,7 +133,8 @@ textarea{width:100%;min-height:90px;font-size:13px;border-radius:10px;border:1px
 {
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const INT=[0,6e5,864e5,2592e5,6048e5,13824e5,3024e6,7776e6]; // box 1..7: 10分,1日,3日,7日,16日,35日,90日
+const INT=[1,1,3,7,16,35,90,180]; // 次に出すまでの日数(箱0〜7)。間違えた問題も翌日以降
+const dayStart=()=>{const d=new Date();d.setHours(0,0,0,0);return d.getTime()};
 /* ---------- SGF → problem tree. node = [move 'Bxx', good(0/1), kids[]] ---------- */
 function sgfParse(t){
   let i=0;const n=t.length,ws=()=>{while(i<n&&/\s/.test(t[i]))i++};
@@ -175,7 +176,7 @@ function get(k){return new Promise(r=>{if(!db)return r(null);try{const q=db.tran
 function put(k,v){if(!db)return;try{db.transaction('kv','readwrite').objectStore('kv').put(v,k)}catch(e){}}
 
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()};
-let P=[],PROG={},CFG={v:3,target:3.6,limit:0,wrong:700,rot:1,swap:0,shuf:1,sel:{}},DAY={d:today(),n:0,ok:0,t:0};
+let P=[],PROG={},CFG={v:3,target:3.6,limit:0,wrong:700,rot:1,swap:0,shuf:1,sel:{}},DAY={d:today(),n:0,ok:0,t:0,seen:{},wr:{}};
 const byId=new Map();
 function index(){byId.clear();for(const p of P)byId.set(p.id,p)}
 function saveAll(){put('prog',PROG);put('cfg',CFG);put('day',DAY);saveSess()}
@@ -185,10 +186,11 @@ let saveT=0;function saveSoon(){clearTimeout(saveT);saveT=setTimeout(saveAll,800
 const deckKey=p=>p.cat+' / '+p.col;
 function decks(){const m=new Map();for(const p of P){const k=deckKey(p);if(!m.has(k))m.set(k,{k,cat:p.cat,col:p.col,n:0,seen:0,mast:0,due:0});const d=m.get(k);d.n++;const r=PROG[p.id];if(r){d.seen++;if(r.b>=4)d.mast++;if(r.d<=Date.now())d.due++}}return[...m.values()]}
 function renderHome(){
-  if(DAY.d!==today())DAY={d:today(),n:0,ok:0,t:0};
+  ensureDay();
+  const now=Date.now(),left=mkPool().filter(p=>!DAY.seen[p.id]&&(!PROG[p.id]||PROG[p.id].d<=now)).length+(SESS&&SESS.day===today()?(SESS.re||[]).length:0);
   const ds=decks();let due=0,mast=0;for(const d of ds){due+=d.due;mast+=d.mast}
   const acc=DAY.n?Math.round(DAY.ok/DAY.n*100)+'%':'–',avg=DAY.n?(DAY.t/DAY.n).toFixed(1)+'秒':'–';
-  $('stats').innerHTML=[[DAY.n,'今日解いた数'],[acc,'今日の正答率'],[avg,'平均時間'],[due,'復習待ち']].map(([v,l])=>`<div class="stat"><b>${esc(v)}</b><span>${l}</span></div>`).join('');
+  $('stats').innerHTML=[[DAY.n,'今日解いた数'],[acc,'今日の正答率'],[avg,'平均時間'],[left,'今日の残り']].map(([v,l])=>`<div class="stat"><b>${esc(v)}</b><span>${l}</span></div>`).join('');
   $('decks').innerHTML=ds.length?ds.map((d,i)=>`<label class="deck"><input type="checkbox" data-k="${esc(d.k)}" ${CFG.sel[d.k]!==false?'checked':''}><span class="nm">${esc(d.col)}<small>${esc(d.cat)}</small></span><span class="ct">${d.n}問<br>習得 ${d.mast} ・ 復習 ${d.due}</span></label>`).join(''):'<div class="empty">問題がありません。下から読み込んでください。</div>';
   const sn=SESS&&SESS.n>0;$('startBtn').textContent=sn?`続きから(${SESS.n} / 2000)`:'始める';$('resetBtn').classList.toggle('hide',!sn);
   $('sampleNote').classList.toggle('hide',!P.some(p=>p.cat==='サンプル'));
@@ -248,45 +250,54 @@ let clrArm=0;$('clrBtn').onclick=()=>{if(!clrArm){clrArm=1;$('clrBtn').textConte
 
 /* ---------- session / spaced repetition ---------- */
 let Q=null;
+function ensureDay(){if(DAY.d!==today()){DAY={d:today(),n:0,ok:0,t:0,seen:{},wr:{}};if(Q){Q.re=[];refreshDue()}}DAY.seen=DAY.seen||{};DAY.wr=DAY.wr||{}}
 let SESS=null;
 const mkPool=()=>P.filter(p=>CFG.sel[deckKey(p)]!==false);
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 function startSession(resume){
   const now=Date.now(),pool=mkPool();
   if(!pool.length){msg('問題集を1つ以上選んでください。');return}
-  const s=resume&&SESS?SESS:{fresh:[],re:[],rc:{},n:0,ok:0,act:0,pend:null};
+  ensureDay();
+  const s=resume&&SESS?{...SESS}:{fresh:[],re:[],n:0,ok:0,act:0,pend:null};
+  if(s.day!==today())s.re=[];
   const sel=new Set(pool.map(p=>p.id)),inRe=new Set(s.re.map(r=>r.id)),have=new Set(s.fresh);
-  const due=pool.filter(p=>PROG[p.id]&&PROG[p.id].d<=now&&!inRe.has(p.id)&&!s.rc[p.id]&&p.id!==s.pend).sort((a,b)=>PROG[a.id].d-PROG[b.id].d).map(p=>p.id);
+  const due=pool.filter(p=>PROG[p.id]&&PROG[p.id].d<=now&&!inRe.has(p.id)&&!DAY.seen[p.id]&&p.id!==s.pend).sort((a,b)=>PROG[a.id].d-PROG[b.id].d).map(p=>p.id);
   const extra=pool.filter(p=>!PROG[p.id]&&!have.has(p.id)).map(p=>p.id);if(CFG.shuf)shuffle(extra);
-  const fresh=s.fresh.filter(id=>sel.has(id)&&!PROG[id]).concat(extra);
-  Q={due,fresh,ahead:[],re:s.re.filter(r=>byId.has(r.id)),rc:s.rc||{},n:s.n,ok:s.ok,act:s.act||0,seg:performance.now(),last:null,alt:0,pend:s.pend};
+  const fresh=s.fresh.filter(id=>sel.has(id)&&!PROG[id]&&!DAY.seen[id]).concat(extra);
+  Q={due,fresh,ahead:[],re:(s.re||[]).filter(r=>byId.has(r.id)),n:s.n,ok:s.ok,act:s.act||0,seg:performance.now(),last:null,alt:0,pend:s.pend};
   SESS=Q;
   $('home').classList.add('hide');$('drill').classList.remove('hide');
   hud();next();
 }
 function refreshDue(){
   const now=Date.now(),inQ=new Set([...Q.due,...Q.re.map(r=>r.id)]);
-  for(const p of mkPool()){const r=PROG[p.id];if(r&&r.d<=now&&!inQ.has(p.id)&&!Q.rc[p.id]&&p.id!==Q.last)Q.due.push(p.id)}
+  for(const p of mkPool()){const r=PROG[p.id];if(r&&r.d<=now&&!inQ.has(p.id)&&!DAY.seen[p.id]&&p.id!==Q.last)Q.due.push(p.id)}
 }
+// 戻り値 {id, force}: force は間違えたときの白の応手の並び(同じ変化図を再現する)
 function pick(){
-  const q=Q;
-  if(q.pend){const id=q.pend;q.pend=null;if(byId.has(id))return id}
-  if(q.re.length&&q.re[0].at<=q.n&&q.re[0].id!==q.last)return q.re.shift().id;
+  const q=Q;ensureDay();
+  const ok=id=>byId.has(id)&&!DAY.seen[id];
+  if(q.pend){const id=q.pend;q.pend=null;if(byId.has(id)&&(DAY.seen[id]||0)<1)return{id}}
+  if(q.re.length&&q.re[0].at<=q.n&&q.re[0].id!==q.last){const r=q.re.shift();return{id:r.id,force:r.path}}
   q.alt^=1;
-  if(q.due.length&&(q.alt||!q.fresh.length))return q.due.shift();
-  if(q.fresh.length)return q.fresh.shift();
-  if(q.re.length&&(q.re[0].id!==q.last||q.re.length===1&&!q.ahead.length&&mkPool().length===1))return q.re.shift().id;
-  if(!q.ahead.length)q.ahead=mkPool().map(p=>p.id).filter(id=>id!==q.last&&!q.re.some(r=>r.id===id)).sort((a,b)=>(PROG[a]?.d||0)-(PROG[b]?.d||0));
-  return q.ahead.shift()||q.last||mkPool()[0].id;
+  const take=arr=>{while(arr.length){const id=arr.shift();if(ok(id))return id}return null};
+  let id=null;
+  if(q.alt||!q.fresh.length)id=take(q.due);
+  if(!id)id=take(q.fresh);
+  if(!id)id=take(q.due);
+  if(id)return{id};
+  if(q.re.length){const i=q.re.findIndex(r=>r.id!==q.last);const r=q.re.splice(i<0?0:i,1)[0];return{id:r.id,force:r.path}}
+  return null; // 今日出せる問題はもうない
 }
 const elapsed=()=>Q.act+(document.hidden?0:performance.now()-Q.seg);
-function saveSess(){if(!Q)return;put('sess',{fresh:Q.fresh,re:Q.re,rc:Q.rc,n:Q.n,ok:Q.ok,act:elapsed(),pend:cur&&!lock&&cur.st?cur.p.id:Q.pend||null})}
+function saveSess(){if(!Q)return;put('sess',{day:today(),fresh:Q.fresh,re:Q.re,n:Q.n,ok:Q.ok,act:elapsed(),pend:cur&&!lock&&cur.st?cur.p.id:Q.pend||null})}
 function grade(ok,dt){
-  const id=cur.p.id,r=PROG[id]||(PROG[id]={b:0,d:0,n:0,w:0});
-  r.n++;Q.n++;DAY.n++;DAY.t+=dt;
-  if(ok){Q.ok++;DAY.ok++;r.b=dt<=CFG.target?Math.min(Math.max(r.b,0)+1,7):Math.max(r.b,1)}
-  else{r.w++;r.b=0;Q.rc[id]=(Q.rc[id]||0)+1;if(Q.rc[id]<=2){Q.re.push({id,at:Q.n+5});Q.re.sort((a,b)=>a.at-b.at)}}
-  r.d=Date.now()+INT[r.b];
+  ensureDay();
+  const id=cur.p.id,r=PROG[id]||(PROG[id]={b:0,d:0,n:0,w:0}),retry=!!DAY.wr[id];
+  r.n++;Q.n++;DAY.n++;DAY.t+=dt;DAY.seen[id]=(DAY.seen[id]||0)+1;
+  if(ok){Q.ok++;DAY.ok++;r.b=retry?0:dt<=CFG.target?Math.min(Math.max(r.b,0)+1,7):Math.max(r.b,1)}
+  else{r.w++;r.b=0;DAY.wr[id]=(DAY.wr[id]||0)+1;if(DAY.wr[id]<=2){Q.re.push({id,at:Q.n+5,path:cur.path.slice()});Q.re.sort((a,b)=>a.at-b.at)}}
+  r.d=dayStart()+INT[r.b]*864e5;
   if(Q.n%50===0)refreshDue();
   saveSoon();
   hud();
@@ -304,13 +315,14 @@ const dec=s=>[s.charCodeAt(0)-97,s.charCodeAt(1)-97];
 let cur=null,lock=0,wrongT=0,G={};
 function next(){
   clearTimeout(wrongT);lock=0;
-  const p=byId.get(pick());Q.last=p.id;const t=CFG.rot?TF[Math.random()*8|0]:TF[0];const sw=CFG.swap&&Math.random()<.5;
+  const pk=pick();if(!pk){done();return}const p=byId.get(pk.id);Q.last=p.id;const t=CFG.rot?TF[Math.random()*8|0]:TF[0];const sw=CFG.swap&&Math.random()<.5;
   const key=s=>{const[x,y]=t(...dec(s));return x+','+y};
   const st=new Map(),add=(arr,c)=>{for(const s of arr){if(!s||s.length<2)continue;const k=key(s),[x,y]=k.split(',').map(Number);if(x>=0&&x<19&&y>=0&&y<19)st.set(k,c)}};
   add(p.AB,sw?'W':'B');add(p.AW,sw?'B':'W');
   const cc=c=>sw?(c==='B'?'W':'B'):c;
   const all=new Set();(function walk(ns){for(const n of ns){all.add(key(n[0].slice(1)));walk(n[2])}})(p.T);
-  cur={p,st,key,cc,kids:p.T,col:cc(p.P),all,last:null,t0:performance.now()};
+  cur={p,st,key,cc,kids:p.T,col:cc(p.P),all,last:null,path:[],force:pk.force||null,t0:performance.now()};
+  $('done').classList.add('hide');cv.classList.remove('hide');
   region();draw();
   $('tSt').style.background=cur.col==='B'?'#111':'#f6f3ec';$('tTx').textContent=cur.col==='B'?'黒番':'白番';
   $('tC').textContent=p.c||p.col;
@@ -355,12 +367,13 @@ function draw(marks){
     for(const n of goodKids()){const k=cur.key(n[0].slice(1));if(cur.st.has(k))continue;const[x,y]=k.split(',').map(Number);stone(x,y,cur.col,.9);const[X,Y]=px(x,y);cx.strokeStyle='#2f7d4f';cx.lineWidth=cell*.09;cx.beginPath();cx.arc(X,Y,cell*.3,0,7);cx.stroke()}
   }
 }
+function done(){cur=null;lock=0;cv.classList.add('hide');$('done').classList.remove('hide');$('tTx').textContent='';$('tC').textContent='';$('tSt').style.background='transparent';$('tb').style.width='0'}
 function fail(bad){
   lock=1;draw({bad});
   if(CFG.wrong>0)wrongT=setTimeout(next,CFG.wrong);
 }
 cv.addEventListener('pointerdown',e=>{
-  e.preventDefault();
+  e.preventDefault();if(!cur)return;
   if(lock){next();return}
   const r=cv.getBoundingClientRect();
   const x=Math.round((e.clientX-r.left)/G.cell-G.pad+G.lx),y=Math.round((e.clientY-r.top)/G.cell-G.pad+G.ly);
@@ -370,11 +383,11 @@ cv.addEventListener('pointerdown',e=>{
   if(!nd||!nd[1]){grade(false,dt);fail([x,y]);return}
   play(x+','+y,cur.col);cur.last=null;
   const rep=nd[2].filter(n=>n[1]);
-  if(rep.length){const r=rep[Math.random()*rep.length|0],rk=cur.key(r[0].slice(1));play(rk,cur.cc(r[0][0]));cur.last=rk;cur.kids=r[2]}else cur.kids=[];
+  if(rep.length){const f=cur.force&&cur.force[cur.path.length],r=(f&&rep.find(n=>n[0]===f))||rep[Math.random()*rep.length|0];cur.path.push(r[0]);const rk=cur.key(r[0].slice(1));play(rk,cur.cc(r[0][0]));cur.last=rk;cur.kids=r[2]}else cur.kids=[];
   if(!cur.kids.some(n=>n[1]&&n[0][0]===cur.p.P)){grade(true,dt);next();cv.animate([{boxShadow:'0 0 0 6px #2f7d4f'},{boxShadow:'0 0 0 6px #2f7d4f',offset:.75},{boxShadow:'0 0 0 6px #2f7d4f00'}],{duration:300})}
   else draw();
 },{passive:false});
-$('skipBtn').onclick=()=>{if(lock){next();return}grade(false,(performance.now()-cur.t0)/1000);fail(null)};
+$('skipBtn').onclick=()=>{if(!cur)return;if(lock){next();return}grade(false,(performance.now()-cur.t0)/1000);fail(null)};
 $('endBtn').onclick=()=>{clearTimeout(wrongT);cancelAnimationFrame(raf);saveAll();SESS=JSON.parse(JSON.stringify({fresh:Q.fresh,re:Q.re,rc:Q.rc,n:Q.n,ok:Q.ok,act:elapsed(),pend:!lock?cur.p.id:null}));Q=null;cur=null;$('drill').classList.add('hide');$('home').classList.remove('hide');renderHome()};
 let raf=0;
 function tick(){raf=requestAnimationFrame(tick);if(!cur||!Q)return;
@@ -392,7 +405,7 @@ document.addEventListener('visibilitychange',()=>{const t=performance.now();if(d
 (async()=>{
   await idb();
   const [pp,pr,cf,dy,ss]=await Promise.all([get('probs'),get('prog'),get('cfg'),get('day'),get('sess')]);SESS=ss&&ss.n>0?ss:null;
-  P=Array.isArray(pp)&&pp.length?pp:SAMPLES.slice();PROG=pr||{};if(cf)CFG={...CFG,...cf,...(cf.v>=2?{}:{target:3.6}),...(cf.v>=3?{}:{v:3,shuf:1})};if(dy)DAY=dy;
+  P=Array.isArray(pp)&&pp.length?pp:SAMPLES.slice();PROG=pr||{};if(cf)CFG={...CFG,...cf,...(cf.v>=2?{}:{target:3.6}),...(cf.v>=3?{}:{v:3,shuf:1})};if(dy)DAY=dy;ensureDay();
   P=P.filter(p=>p.cat!=='サンプル'||P.every(q=>q.cat==='サンプル'));if(P.every(q=>q.cat==='サンプル'))P=SAMPLES.slice();
   for(const p of P)if(!p.T&&p.S)p.T=p.S.map(s=>[p.P+s,1,[]]);
   index();renderHome();
