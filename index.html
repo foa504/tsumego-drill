@@ -79,6 +79,16 @@ textarea{width:100%;min-height:90px;font-size:13px;border-radius:10px;border:1px
   <p class="note">u-go.net の古典問題集(碁経衆妙・玄玄碁経・官子譜)は、配布されているZIPやsgf.gzをそのまま選べます。1つのファイルに入った問題が1問ずつに分かれて登録されます。</p>
   <p class="note">SGFは分岐をたどって判定します。相手の応手は即座に打たれ、「Correct」「正解」などのコメントがある手順の終点まで打てば正解です。Go Game Guruの問題: © gogameguru.com、<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.ja">CC BY-NC-SA 4.0</a>(<a href="https://github.com/gogameguru/go-problems">原典</a>)。</p>
 
+  <h2>非公開リポジトリから自動で追加</h2>
+  <div class="set">
+    <label for="sRepo">リポジトリ<small>持ち主/名前</small></label>
+    <input id="sRepo" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:11em;font-size:15px;padding:6px">
+    <label for="sTok">読み取り専用トークン<small>この端末の中だけに保存します</small></label>
+    <input id="sTok" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:11em;font-size:15px;padding:6px">
+  </div>
+  <div class="row" style="margin:8px 0"><button id="syncBtn">今すぐ同期</button><button id="tokClr">トークンを削除</button></div>
+  <p class="note" id="syncSt" style="margin-top:0">トークンを入れると、起動のたびにリポジトリの新しいSGF・ZIPを自動で読み込みます。</p>
+
   <h2>設定</h2>
   <div class="set">
     <label for="cTarget">目標タイム<small>これ以内の正解で復習間隔が延びます</small></label>
@@ -251,10 +261,11 @@ function fromSgf(t,path){
   trees.forEach((tr,i)=>{const b=buildTree(tr);if(b)out.push({...b,id:'sgf/'+cat+'/'+col+'/'+fname+(trees.length>1?'#'+(i+1):''),cat,col})});
   return out;
 }
-async function addProblems(list){
-  const seen=new Set(P.map(p=>p.id));let add=0;
+// rep: 同じidの問題を新しい内容で置き換える(記録はidで紐づくので残る)
+async function addProblems(list,rep){
   P=P.filter(p=>p.cat!=='サンプル');
-  for(const p of list)if(p&&!seen.has(p.id)){P.push(p);seen.add(p.id);add++}
+  const at=new Map(P.map((p,i)=>[p.id,i]));let add=0;
+  for(const p of list){if(!p)continue;if(at.has(p.id)){if(rep)P[at.get(p.id)]=p}else{at.set(p.id,P.length);P.push(p);add++}}
   P.sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
   index();put('probs',P);return add;
 }
@@ -286,6 +297,59 @@ $('expBtn').onclick=async()=>{const t=JSON.stringify({v:1,prog:PROG,cfg:CFG,sess
 $('resBtn').onclick=()=>{try{const o=JSON.parse($('bak').value);if(!o.prog)throw 0;PROG=o.prog;if(o.cfg)CFG={...CFG,...o.cfg};if(o.sess&&o.sess.n>0){SESS=o.sess;put('sess',SESS)}saveAll();renderHome();msg('記録を復元しました。')}catch(_){msg('記録の形式が正しくありません。')}};
 let clrArm=0;$('clrBtn').onclick=()=>{if(!clrArm){clrArm=1;$('clrBtn').textContent='もう一度押すと削除';setTimeout(()=>{clrArm=0;$('clrBtn').textContent='読み込んだ問題を全削除'},3000);return}
   P=SAMPLES.slice();index();put('probs',P);clrArm=0;$('clrBtn').textContent='読み込んだ問題を全削除';msg('問題を削除しました(記録は残っています)。');renderHome()};
+
+/* ---------- private repo sync ---------- */
+let SYNC={repo:'foa504/tsumego-data',tok:'',sha:{},last:0},syncing=false;
+const ghH=x=>({Authorization:'Bearer '+SYNC.tok,'X-GitHub-Api-Version':'2022-11-28',...x});
+const hm=()=>{const d=new Date();return d.getHours()+':'+String(d.getMinutes()).padStart(2,'0')};
+async function parseBlob(b,name){
+  const out=[];
+  if(/\.zip$/i.test(name)){
+    if(!window.JSZip)throw new Error('ZIPの読み込み部品がありません');
+    const z=await JSZip.loadAsync(b);
+    for(const x of Object.values(z.files)){if(x.dir||!/\.(json|sgf)$/i.test(x.name)||/(^|\/)__MACOSX\//.test(x.name))continue;const t=await x.async('string');
+      try{if(/\.json$/i.test(x.name))out.push(fromJson(JSON.parse(t),x.name));else out.push(...fromSgf(t,x.name))}catch(_){}}
+  }else if(/\.gz$/i.test(name)){out.push(...fromSgf(await new Response(b.stream().pipeThrough(new DecompressionStream('gzip'))).text(),name))}
+  else{const t=await b.text();if(/\.json$/i.test(name))out.push(fromJson(JSON.parse(t),'読み込み/'+name));else out.push(...fromSgf(t,name))}
+  return out;
+}
+function syncUi(){$('sRepo').value=SYNC.repo;$('sTok').value='';$('sTok').placeholder=SYNC.tok?'設定済み':'github_pat_…'}
+async function syncRepo(manual){
+  const say=t=>{$('syncSt').textContent=t;if(manual)msg(t)};
+  if(!SYNC.tok||!SYNC.repo){if(manual)say('トークンを入れてください。');return}
+  if(syncing)return;syncing=true;
+  try{
+    say('同期しています…');
+    const api='https://api.github.com/repos/'+SYNC.repo.split('/').map(encodeURIComponent).join('/');
+    let r=await fetch(api,{headers:ghH(),cache:'no-store'});
+    if(r.status===401)throw new Error('トークンが無効か期限切れです');
+    if(r.status===403||r.status===404)throw new Error('リポジトリが見つからないか、トークンに読み取り権限がありません');
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    const br=(await r.json()).default_branch||'main';
+    r=await fetch(api+'/git/trees/'+encodeURIComponent(br)+'?recursive=1',{headers:ghH(),cache:'no-store'});
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    const files=((await r.json()).tree||[]).filter(x=>x.type==='blob'&&/\.(sgf|json|zip|gz)$/i.test(x.path));
+    const todo=files.filter(x=>SYNC.sha[x.path]!==x.sha);
+    SYNC.last=Date.now();
+    if(!todo.length){put('sync',SYNC);say(`同期済み(${hm()}・新しいファイルなし)`);return}
+    const out=[],done={};
+    for(let i=0;i<todo.length;i++){const x=todo[i];
+      say(`取得中 ${i+1} / ${todo.length}: ${x.path}`);
+      const q=await fetch(api+'/contents/'+x.path.split('/').map(encodeURIComponent).join('/')+'?ref='+encodeURIComponent(br),{headers:ghH({Accept:'application/vnd.github.raw'}),cache:'no-store'});
+      if(!q.ok)throw new Error(x.path+': HTTP '+q.status);
+      out.push(...await parseBlob(await q.blob(),x.path));done[x.path]=x.sha}
+    const n=await addProblems(out,true);
+    Object.assign(SYNC.sha,done);put('sync',SYNC);
+    say(`同期しました(${hm()}): ${todo.length}ファイル、新しい問題${n}問`+(out.filter(Boolean).length>n?`・更新${out.filter(Boolean).length-n}問`:''));
+    if(!Q)renderHome();
+  }catch(e){say('同期できませんでした: '+(e&&e.message||e))}
+  finally{syncing=false}
+}
+$('syncBtn').onclick=()=>syncRepo(true);
+$('sRepo').addEventListener('change',e=>{const v=e.target.value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/\/+$/,'');if(v!==SYNC.repo){SYNC.repo=v;SYNC.sha={}}put('sync',SYNC);syncUi()});
+$('sTok').addEventListener('change',e=>{const v=e.target.value.trim();if(v){SYNC.tok=v;put('sync',SYNC);syncUi();syncRepo(true)}});
+$('tokClr').onclick=()=>{SYNC.tok='';SYNC.sha={};put('sync',SYNC);syncUi();$('syncSt').textContent='トークンを削除しました。'};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!Q&&SYNC.tok&&Date.now()-SYNC.last>30*6e4)syncRepo(false)});
 
 /* ---------- session / spaced repetition ---------- */
 let Q=null;
@@ -482,6 +546,7 @@ document.addEventListener('visibilitychange',()=>{const t=performance.now();if(d
   P=P.filter(p=>p.cat!=='サンプル'||P.every(q=>q.cat==='サンプル'));if(P.every(q=>q.cat==='サンプル'))P=SAMPLES.slice();
   for(const p of P)if(!p.T&&p.S)p.T=p.S.map(s=>[p.P+s,1,[]]);
   index();renderHome();
+  {const sy=await get('sync');if(sy)SYNC={...SYNC,...sy};syncUi();if(SYNC.tok)syncRepo(false)}
   try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(_){}
   if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();
