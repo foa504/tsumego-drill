@@ -61,7 +61,7 @@ textarea{width:100%;min-height:90px;font-size:13px;border-radius:10px;border:1px
   <h1>詰碁・手筋ドリル</h1>
   <p class="sub">急所を一手タップ。正解なら待ち時間なしで次の問題へ。今日の記録は毎朝5:00に切り替わります。</p>
   <button class="go" id="startBtn">始める</button>
-  <button id="resetBtn" class="hide" style="width:100%;margin-top:8px">最初から始める(記録は残ります)</button>
+  <button id="resetBtn" class="hide" style="width:100%;margin-top:8px">チェックした問題集を最初から解く</button>
   <div class="stats" id="stats"></div>
 
   <h2>問題集</h2>
@@ -223,7 +223,7 @@ function renderHome(){
   const acc=DAY.n?Math.round(DAY.ok/DAY.n*100)+'%':'–',avg=DAY.n?(DAY.t/DAY.n).toFixed(1)+'秒':'–';
   $('stats').innerHTML=[[DAY.n,'今日解いた数'],[acc,'今日の正答率'],[avg,'平均時間'],[left,'今日の残り']].map(([v,l])=>`<div class="stat"><b>${esc(v)}</b><span>${l}</span></div>`).join('');
   $('decks').innerHTML=ds.length?ds.map((d,i)=>`<label class="deck"><input type="checkbox" data-k="${esc(d.k)}" ${CFG.sel[d.k]!==false?'checked':''}><span class="nm">${esc(d.col)}<small>${esc(d.cat)}</small></span><span class="ct">${d.n}問<br>習得 ${d.mast} ・ 復習 ${d.due}</span></label>`).join(''):'<div class="empty">問題がありません。下から読み込んでください。</div>';
-  const sn=SESS&&SESS.n>0;$('startBtn').textContent=sn?`続きから(${SESS.n} / 2000)`:'始める';$('resetBtn').classList.toggle('hide',!sn);
+  const sn=SESS&&SESS.n>0;$('startBtn').textContent=sn?`続きから(${SESS.n} / 2000)`:'始める';$('resetBtn').classList.toggle('hide',!P.length);
   $('sampleNote').classList.toggle('hide',!P.some(p=>p.cat==='サンプル'));
   for(const[id,k]of[['cTarget','target'],['cLimit','limit'],['cWrong','wrong'],['cRot','rot'],['cSwap','swap'],['cNew','shuf']])$(id).value=String(CFG[k]);
 }
@@ -293,17 +293,19 @@ function ensureDay(){if(DAY.d!==today()){DAY={d:today(),n:0,ok:0,t:0,seen:{},wr:
 let SESS=null;
 const mkPool=()=>P.filter(p=>CFG.sel[deckKey(p)]!==false);
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
-function startSession(resume){
+// all: チェックした問題集の全問を、復習予定に関係なく出す(「最初から」用)
+function startSession(resume,all){
   const now=Date.now(),pool=mkPool();
   if(!pool.length){msg('問題集を1つ以上選んでください。');return}
   ensureDay();
-  const s=resume&&SESS?{...SESS}:{fresh:[],re:[],n:0,ok:0,act:0,pend:null};
+  const s=resume&&SESS?{...SESS}:{fresh:[],re:[],n:0,ok:0,act:0,pend:null,all:!!all};
   if(s.day!==today())s.re=[];
   const sel=new Set(pool.map(p=>p.id)),inRe=new Set(s.re.map(r=>r.id)),have=new Set(s.fresh);
-  const due=pool.filter(p=>PROG[p.id]&&PROG[p.id].d<=now&&!inRe.has(p.id)&&!DAY.seen[p.id]&&p.id!==s.pend).sort((a,b)=>PROG[a.id].d-PROG[b.id].d).map(p=>p.id);
-  const extra=pool.filter(p=>!PROG[p.id]&&!have.has(p.id)).map(p=>p.id);if(CFG.shuf)shuffle(extra);
-  const fresh=s.fresh.filter(id=>sel.has(id)&&!PROG[id]&&!DAY.seen[id]).concat(extra);
-  Q={due,fresh,ahead:[],re:(s.re||[]).filter(r=>byId.has(r.id)),n:s.n,ok:s.ok,act:s.act||0,seg:performance.now(),last:null,alt:0,pend:s.pend};
+  if(s.pend&&!sel.has(s.pend))s.pend=null; // チェックを外した問題集の解きかけは出さない
+  const due=s.all?[]:pool.filter(p=>PROG[p.id]&&PROG[p.id].d<=now&&!inRe.has(p.id)&&!DAY.seen[p.id]&&p.id!==s.pend).sort((a,b)=>PROG[a.id].d-PROG[b.id].d).map(p=>p.id);
+  const extra=pool.filter(p=>(s.all?!DAY.seen[p.id]:!PROG[p.id])&&!have.has(p.id)&&p.id!==s.pend).map(p=>p.id);if(CFG.shuf)shuffle(extra);
+  const fresh=s.fresh.filter(id=>sel.has(id)&&(s.all||!PROG[id])&&!DAY.seen[id]).concat(extra);
+  Q={due,fresh,ahead:[],re:(s.re||[]).filter(r=>byId.has(r.id)&&sel.has(r.id)),n:s.n,ok:s.ok,act:s.act||0,seg:performance.now(),last:null,alt:0,pend:s.pend,all:!!s.all};
   SESS=Q;
   $('home').classList.add('hide');$('drill').classList.remove('hide');
   hud();next();
@@ -329,7 +331,7 @@ function pick(){
   return null; // 今日出せる問題はもうない
 }
 const elapsed=()=>Q.act+(document.hidden?0:performance.now()-Q.seg);
-function saveSess(){if(!Q)return;put('sess',{day:today(),fresh:Q.fresh,re:Q.re,n:Q.n,ok:Q.ok,act:elapsed(),pend:cur&&!lock&&cur.st?cur.p.id:Q.pend||null})}
+function saveSess(){if(!Q)return;put('sess',{day:today(),all:Q.all,fresh:Q.fresh,re:Q.re,n:Q.n,ok:Q.ok,act:elapsed(),pend:cur&&!lock&&cur.st?cur.p.id:Q.pend||null})}
 function grade(ok,dt){
   ensureDay();
   const id=cur.p.id,r=PROG[id]||(PROG[id]={b:0,d:0,n:0,w:0}),retry=!!DAY.wr[id];
@@ -459,7 +461,7 @@ cv.addEventListener('pointerdown',e=>{
 },{passive:false});
 $('doneHome').onclick=()=>$('endBtn').click();
 $('skipBtn').onclick=()=>{if(!cur)return;if(lock){next();return}grade(false,(performance.now()-cur.t0)/1000);fail(null)};
-$('endBtn').onclick=()=>{clearTimeout(wrongT);cancelAnimationFrame(raf);saveAll();SESS=JSON.parse(JSON.stringify({fresh:Q.fresh,re:Q.re,rc:Q.rc,n:Q.n,ok:Q.ok,act:elapsed(),pend:!lock&&cur?cur.p.id:null}));Q=null;cur=null;cancelAnimationFrame(fxRaf);$('drill').classList.remove('fin');$('drill').classList.add('hide');$('home').classList.remove('hide');renderHome()};
+$('endBtn').onclick=()=>{clearTimeout(wrongT);cancelAnimationFrame(raf);saveAll();SESS=JSON.parse(JSON.stringify({day:today(),all:Q.all,fresh:Q.fresh,re:Q.re,rc:Q.rc,n:Q.n,ok:Q.ok,act:elapsed(),pend:!lock&&cur?cur.p.id:null}));Q=null;cur=null;cancelAnimationFrame(fxRaf);$('drill').classList.remove('fin');$('drill').classList.add('hide');$('home').classList.remove('hide');renderHome()};
 let raf=0;
 function tick(){raf=requestAnimationFrame(tick);if(!cur||!Q)return;
   const dt=(performance.now()-cur.t0)/1000,lim=CFG.limit||CFG.target*2;
@@ -468,7 +470,7 @@ function tick(){raf=requestAnimationFrame(tick);if(!cur||!Q)return;
   if(Q.n&&(Q.n%5===0))hud();
 }
 $('startBtn').onclick=()=>{startSession(true);if(Q){cancelAnimationFrame(raf);tick()}};
-$('resetBtn').onclick=()=>{SESS=null;put('sess',null);startSession(false);if(Q){cancelAnimationFrame(raf);tick()}};
+$('resetBtn').onclick=()=>{ensureDay();for(const p of mkPool()){delete DAY.seen[p.id];delete DAY.wr[p.id]}put('day',DAY);SESS=null;put('sess',null);startSession(false,true);if(Q){cancelAnimationFrame(raf);tick()}};
 new ResizeObserver(()=>{if(cur){layout();draw(lock?{}:null)}}).observe($('bw'));
 document.addEventListener('visibilitychange',()=>{const t=performance.now();if(document.hidden){if(Q){Q.act+=t-Q.seg;Q.seg=t}saveAll()}else if(Q){Q.seg=t;if(cur&&!lock)cur.t0=t}});
 
