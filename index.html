@@ -72,7 +72,7 @@ textarea{width:100%;min-height:90px;font-size:13px;border-radius:10px;border:1px
   <div class="row">
     <button id="gggBtn">Go Game Guruの問題を追加(422問・手順つき)</button>
     <button id="impBtn">ファイルを選ぶ(.zip / .sgf / .gz / .json)</button>
-    <input type="file" id="impFile" class="hide" multiple accept=".zip,.json,.sgf,.gz,application/zip,application/json,application/gzip">
+    <input type="file" id="impFile" class="hide" multiple>
   </div>
   <div id="msg"></div>
   <p class="note">GitHubの「sanderland/tsumego」リポジトリの「Code → Download ZIP」で得たZIPをそのまま選ぶと、フォルダ名ごとに問題集として登録されます。ただしこの問題集には初手しか収録されていないので、1手で判定します。</p>
@@ -229,7 +229,7 @@ $('decks').addEventListener('change',e=>{const k=e.target.dataset.k;if(k!=null){
 for(const[id,k]of[['cTarget','target'],['cLimit','limit'],['cWrong','wrong'],['cRot','rot'],['cSwap','swap'],['cNew','shuf']])$(id).addEventListener('change',e=>{CFG[k]=+e.target.value;saveSoon()});
 
 /* ---------- import ---------- */
-const msg=t=>$('msg').textContent=t;
+const msg=t=>{$('msg').textContent=t};
 function fromJson(o,path){
   if(!o||!o.SOL||!(o.AB||o.AW))return null;
   const parts=path.split('/').filter(Boolean),file=parts.pop()||'';
@@ -264,6 +264,7 @@ $('gggBtn').onclick=async()=>{
 };
 $('impFile').onchange=async e=>{
   const files=[...e.target.files];e.target.value='';const out=[];
+  msg(files.length?'読み込んでいます…':'ファイルが選ばれませんでした。');try{$('msg').scrollIntoView({block:'center'})}catch(_){}
   try{
     for(const f of files){
       if(/\.zip$/i.test(f.name)){
@@ -276,7 +277,7 @@ $('impFile').onchange=async e=>{
       }else if(/\.gz$/i.test(f.name)){const t=await new Response(f.stream().pipeThrough(new DecompressionStream('gzip'))).text();out.push(...fromSgf(t,f.name))}
       else{const t=await f.text();if(/\.json$/i.test(f.name))out.push(fromJson(JSON.parse(t),'読み込み/'+f.name));else out.push(...fromSgf(t,f.name))}
     }
-    const n=await addProblems(out);msg(`${n}問を追加しました。`);renderHome();
+    const n=await addProblems(out);const got=out.filter(Boolean).length;msg(got?`${n}問を追加しました。`+(n<got?`(${got-n}問は登録済み)`:''):'問題が見つかりませんでした。SGF・JSON・ZIP・sgf.gzのファイルを選んでください。');renderHome();
   }catch(err){msg('読み込めませんでした: '+err.message)}
 };
 $('expBtn').onclick=async()=>{const t=JSON.stringify({v:1,prog:PROG,cfg:CFG,sess:Q?{fresh:Q.fresh,re:Q.re,rc:Q.rc,n:Q.n,ok:Q.ok,act:elapsed()}:SESS});$('bak').value=t;try{await navigator.clipboard.writeText(t);msg('記録をコピーしました。')}catch(_){$('bak').select();msg('下の欄を全選択してコピーしてください。')}};
