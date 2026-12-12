@@ -233,7 +233,7 @@ function renderHome(){
   const acc=DAY.n?Math.round(DAY.ok/DAY.n*100)+'%':'–',avg=DAY.n?(DAY.t/DAY.n).toFixed(1)+'秒':'–';
   $('stats').innerHTML=[[DAY.n,'今日解いた数'],[acc,'今日の正答率'],[avg,'平均時間'],[left,'今日の残り']].map(([v,l])=>`<div class="stat"><b>${esc(v)}</b><span>${l}</span></div>`).join('');
   $('decks').innerHTML=ds.length?ds.map((d,i)=>`<label class="deck"><input type="checkbox" data-k="${esc(d.k)}" ${CFG.sel[d.k]!==false?'checked':''}><span class="nm">${esc(d.col)}<small>${esc(d.cat)}</small></span><span class="ct">${d.n}問<br>習得 ${d.mast} ・ 復習 ${d.due}</span></label>`).join(''):'<div class="empty">問題がありません。下から読み込んでください。</div>';
-  const sn=SESS&&SESS.n>0;$('startBtn').textContent=sn?`続きから(${SESS.n} / 2000)`:'始める';$('resetBtn').classList.toggle('hide',!P.length);
+  const sn=SESS&&SESS.n>0&&SESS.day===today();$('startBtn').textContent=sn?`続きから(${SESS.n} / 2000)`:'始める';$('resetBtn').classList.toggle('hide',!P.length);
   $('sampleNote').classList.toggle('hide',!P.some(p=>p.cat==='サンプル'));
   for(const[id,k]of[['cTarget','target'],['cLimit','limit'],['cWrong','wrong'],['cRot','rot'],['cSwap','swap'],['cNew','shuf']])$(id).value=String(CFG[k]);
 }
@@ -353,7 +353,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!Q&&SYNC.
 
 /* ---------- session / spaced repetition ---------- */
 let Q=null;
-function ensureDay(){if(DAY.d!==today()){DAY={d:today(),n:0,ok:0,t:0,seen:{},wr:{}};if(Q){Q.re=[];refreshDue()}}DAY.seen=DAY.seen||{};DAY.wr=DAY.wr||{}}
+function ensureDay(){if(DAY.d!==today()){DAY={d:today(),n:0,ok:0,t:0,seen:{},wr:{}};if(Q){Q.day=today();Q.re=[];Q.n=0;Q.ok=0;Q.act=0;Q.seg=performance.now();refreshDue();try{hud()}catch(_){}}}DAY.seen=DAY.seen||{};DAY.wr=DAY.wr||{}}
 let SESS=null;
 const mkPool=()=>P.filter(p=>CFG.sel[deckKey(p)]!==false);
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
@@ -363,13 +363,13 @@ function startSession(resume,all){
   if(!pool.length){msg('問題集を1つ以上選んでください。');return}
   ensureDay();
   const s=resume&&SESS?{...SESS}:{fresh:[],re:[],n:0,ok:0,act:0,pend:null,all:!!all};
-  if(s.day!==today())s.re=[];
+  if(s.day!==today()){s.re=[];s.n=0;s.ok=0;s.act=0} // セッションの数字も朝5:00で0に戻す
   const sel=new Set(pool.map(p=>p.id)),inRe=new Set(s.re.map(r=>r.id)),have=new Set(s.fresh);
   if(s.pend&&!sel.has(s.pend))s.pend=null; // チェックを外した問題集の解きかけは出さない
   const due=s.all?[]:pool.filter(p=>PROG[p.id]&&PROG[p.id].d<=now&&!inRe.has(p.id)&&!DAY.seen[p.id]&&p.id!==s.pend).sort((a,b)=>PROG[a.id].d-PROG[b.id].d).map(p=>p.id);
   const extra=pool.filter(p=>(s.all?!DAY.seen[p.id]:!PROG[p.id])&&!have.has(p.id)&&p.id!==s.pend).map(p=>p.id);if(CFG.shuf)shuffle(extra);
   const fresh=s.fresh.filter(id=>sel.has(id)&&(s.all||!PROG[id])&&!DAY.seen[id]).concat(extra);
-  Q={due,fresh,ahead:[],re:(s.re||[]).filter(r=>byId.has(r.id)&&sel.has(r.id)),n:s.n,ok:s.ok,act:s.act||0,seg:performance.now(),last:null,alt:0,pend:s.pend,all:!!s.all};
+  Q={due,fresh,ahead:[],re:(s.re||[]).filter(r=>byId.has(r.id)&&sel.has(r.id)),n:s.n,ok:s.ok,act:s.act||0,seg:performance.now(),last:null,alt:0,pend:s.pend,all:!!s.all,day:today()};
   SESS=Q;
   $('home').classList.add('hide');$('drill').classList.remove('hide');
   hud();next();
