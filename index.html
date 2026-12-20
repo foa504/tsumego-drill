@@ -421,7 +421,7 @@ const dec=s=>[s.charCodeAt(0)-97,s.charCodeAt(1)-97];
 let cur=null,lock=0,wrongT=0,G={};
 function next(){
   clearTimeout(wrongT);lock=0;
-  const pk=pick();if(!pk){done();return}const p=byId.get(pk.id);Q.last=p.id;const t=CFG.rot?TF[Math.random()*8|0]:TF[0];const sw=CFG.swap&&Math.random()<.5;
+  const pk=pick();if(!pk){done();return}const p=byId.get(pk.id);Q.last=p.id;const t=CFG.rot?TF[Math.random()*8|0]:TF[0];const sw=(p.P==='W'&&/^碁経衆妙/.test(p.col||''))?true:CFG.swap&&Math.random()<.5; // 碁経衆妙の白番は色を入れ替えて黒番で出す
   const key=s=>{const[x,y]=t(...dec(s));return x+','+y};
   const st=new Map(),add=(arr,c)=>{for(const s of arr){if(!s||s.length<2)continue;const k=key(s),[x,y]=k.split(',').map(Number);if(x>=0&&x<19&&y>=0&&y<19)st.set(k,c)}};
   add(p.AB,sw?'W':'B');add(p.AW,sw?'B':'W');
@@ -448,23 +448,31 @@ function region(){
 }
 function layout(){
   if(!cur)return;const{lx,hx,ly,hy}=G,bw=$('bw'),W=bw.clientWidth-12,H=bw.clientHeight-12,pad=.7;
-  const cell=Math.min(W/(hx-lx+2*pad),H/(hy-ly+2*pad));const dpr=devicePixelRatio||1;
-  const w=(hx-lx+2*pad)*cell,h=(hy-ly+2*pad)*cell;
+  // 盤の外に座標の数字を置く帯(LB)。数字は見えている盤端(隅)から1,2,3…と数える
+  const LB=.8,aL=lx===0||hx!==18,aT=ly===0||hy!==18;
+  const cell=Math.min(W/(hx-lx+2*pad+LB),H/(hy-ly+2*pad+LB));const dpr=devicePixelRatio||1;
+  const bw_=(hx-lx+2*pad)*cell,bh_=(hy-ly+2*pad)*cell,w=bw_+LB*cell,h=bh_+LB*cell,ox=aL?LB*cell:0,oy=aT?LB*cell:0;
   cv.style.width=w+'px';cv.style.height=h+'px';cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);
-  Object.assign(G,{cell,pad,dpr,w,h});
+  Object.assign(G,{cell,pad,dpr,w,h,ox,oy,bw_,bh_,aL,aT,LB});
 }
-const px=(x,y)=>[(x-G.lx+G.pad)*G.cell,(y-G.ly+G.pad)*G.cell];
+const px=(x,y)=>[G.ox+(x-G.lx+G.pad)*G.cell,G.oy+(y-G.ly+G.pad)*G.cell];
 function stone(x,y,c,a=1){const[X,Y]=px(x,y),r=G.cell*.47;cx.globalAlpha=a;
   const g=cx.createRadialGradient(X-r*.35,Y-r*.35,r*.1,X,Y,r);
   if(c==='B'){g.addColorStop(0,'#555');g.addColorStop(1,'#0b0b0b')}else{g.addColorStop(0,'#fff');g.addColorStop(1,'#d6d0c4')}
   cx.fillStyle=g;cx.beginPath();cx.arc(X,Y,r,0,7);cx.fill();if(c==='W'){cx.strokeStyle='#0004';cx.lineWidth=1;cx.stroke()}cx.globalAlpha=1}
 function draw(marks){
-  const{lx,hx,ly,hy,cell,dpr,w,h}=G;cx.setTransform(dpr,0,0,dpr,0,0);
-  cx.fillStyle='#d9b06a';cx.fillRect(0,0,w,h);
+  const{lx,hx,ly,hy,cell,dpr,w,h,ox,oy,bw_,bh_,aL,aT,LB}=G;cx.setTransform(dpr,0,0,dpr,0,0);
+  cx.fillStyle='#c79e5b';cx.fillRect(0,0,w,h);
+  cx.fillStyle='#d9b06a';cx.fillRect(ox,oy,bw_,bh_);
   cx.strokeStyle='#3b2a14';cx.lineWidth=Math.max(1,cell*.035);cx.beginPath();
-  for(let x=lx;x<=hx;x++){const[X,Y0]=px(x,ly),[,Y1]=px(x,hy);cx.moveTo(X,ly>0?0:Y0);cx.lineTo(X,hy<18?h:Y1)}
-  for(let y=ly;y<=hy;y++){const[X0,Y]=px(lx,y),[X1]=px(hx,y);cx.moveTo(lx>0?0:X0,Y);cx.lineTo(hx<18?w:X1,Y)}
-  cx.stroke();cx.fillStyle='#3b2a14';
+  for(let x=lx;x<=hx;x++){const[X,Y0]=px(x,ly),[,Y1]=px(x,hy);cx.moveTo(X,ly>0?oy:Y0);cx.lineTo(X,hy<18?oy+bh_:Y1)}
+  for(let y=ly;y<=hy;y++){const[X0,Y]=px(lx,y),[X1]=px(hx,y);cx.moveTo(lx>0?ox:X0,Y);cx.lineTo(hx<18?ox+bw_:X1,Y)}
+  cx.stroke();
+  // 座標の数字: 横は見えている左右の盤端から、縦は上下の盤端から 1,2,3…
+  cx.fillStyle='#3b2a14';cx.font=`600 ${Math.round(cell*.38)}px -apple-system,system-ui,sans-serif`;cx.textAlign='center';cx.textBaseline='middle';
+  const cy=aT?oy/2:oy+bh_+LB*cell/2,rx=aL?ox/2:ox+bw_+LB*cell/2;
+  for(let x=lx;x<=hx;x++){const[X]=px(x,0);cx.fillText(String(aL?x+1:19-x),X,cy)}
+  for(let y=ly;y<=hy;y++){const[,Y]=px(0,y);cx.fillText(String(aT?y+1:19-y),rx,Y)}cx.fillStyle='#3b2a14';
   for(const a of[3,9,15])for(const b of[3,9,15])if(a>=lx&&a<=hx&&b>=ly&&b<=hy){const[X,Y]=px(a,b);cx.beginPath();cx.arc(X,Y,cell*.1,0,7);cx.fill()}
   for(const[k,c]of cur.st){const[x,y]=k.split(',').map(Number);stone(x,y,c)}
   if(cur.last){const[x,y]=cur.last.split(',').map(Number),[X,Y]=px(x,y);cx.strokeStyle=cur.st.get(cur.last)==='B'?'#fff':'#111';cx.lineWidth=cell*.07;cx.beginPath();cx.arc(X,Y,cell*.2,0,7);cx.stroke()}
@@ -512,7 +520,7 @@ cv.addEventListener('pointerdown',e=>{
   e.preventDefault();if(!cur)return;
   if(lock){next();return}
   const r=cv.getBoundingClientRect();
-  const x=Math.round((e.clientX-r.left)/G.cell-G.pad+G.lx),y=Math.round((e.clientY-r.top)/G.cell-G.pad+G.ly);
+  const x=Math.round((e.clientX-r.left-G.ox)/G.cell-G.pad+G.lx),y=Math.round((e.clientY-r.top-G.oy)/G.cell-G.pad+G.ly);
   if(x<G.lx||x>G.hx||y<G.ly||y>G.hy||cur.st.has(x+','+y))return;
   const nd=cur.kids.find(n=>n[0][0]===cur.p.P&&cur.key(n[0].slice(1))===x+','+y);
   const dt=(performance.now()-cur.t0)/1000;
