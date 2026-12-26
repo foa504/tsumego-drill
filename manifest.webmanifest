@@ -1,6 +1,6 @@
 {
-  "name": "詰碁・手筋ドリル",
-  "short_name": "詰碁ドリル",
+  "name": "詰碁・手筋・定石ドリル",
+  "short_name": "囲碁ドリル",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
