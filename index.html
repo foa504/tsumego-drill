@@ -130,6 +130,7 @@ textarea{width:100%;min-height:90px;font-size:13px;border-radius:10px;border:1px
 .turn{display:flex;align-items:center;gap:8px;padding:8px 14px;font-weight:700;font-size:17px}
 .turn .st{width:20px;height:20px;border-radius:50%;border:1px solid #0006}
 .repb{flex:none;font-size:12px;padding:4px 8px;border-radius:8px;min-height:0}
+.dks{padding:6px 0 6px 12px!important;border-top:1px solid var(--line)}.dks b{color:var(--ink)}.dks div{padding:1px 0!important}
 .wrl{font-size:13px;color:var(--mute);margin-top:4px}.wrl summary{cursor:pointer;padding:4px 0}.wrl div{padding:2px 0 2px 12px}
 .turn small{color:var(--mute);font-weight:400;font-size:13px;flex:1;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bw{flex:1;display:flex;align-items:center;justify-content:center;padding:0 6px}
@@ -227,12 +228,21 @@ const today=()=>{const d=new Date(Date.now()-DAY_H*36e5);return d.getFullYear()+
 let P=[],PROG={},CFG={v:3,target:3.6,limit:0,wrong:700,rot:1,swap:0,shuf:1,sel:{}},DAY={d:today(),n:0,ok:0,f:0,fok:0,t:0,seen:{},wr:{}};
 const byId=new Map();
 function index(){byId.clear();for(const p of P)byId.set(p.id,p)}
-function saveAll(){put('prog',PROG);put('cfg',CFG);put('day',DAY);saveSess()}
+let HIST={}; // 問題集ごとの累計 {n,ok,f,fok,t}(この版から記録)
+function saveAll(){put('prog',PROG);put('cfg',CFG);put('day',DAY);put('hist',HIST);saveSess()}
 let saveT=0;function saveSoon(){clearTimeout(saveT);saveT=setTimeout(saveAll,800)}
 
 /* ---------- home ---------- */
 const deckKey=p=>p.cat+' / '+p.col;
 function decks(){const m=new Map();for(const p of P){const k=deckKey(p);if(!m.has(k))m.set(k,{k,cat:p.cat,col:p.col,n:0,seen:0,mast:0,due:0});const d=m.get(k);d.n++;const r=PROG[p.id];if(r){d.seen++;if(r.b>=4)d.mast++;if(r.d<=Date.now())d.due++}}return[...m.values()]}
+// 問題集ごとの記録(今日/累計)。正答率は前と同じく、その日はじめて出た問題だけで数える
+function deckStats(ds){
+  const pc=(a,b)=>b?Math.round(a/b*100)+'%':'–',av=o=>o.n?(o.t/o.n).toFixed(1)+'秒':'–';
+  const line=(o)=>`正解 ${o.fok||0}・不正解 ${(o.f||0)-(o.fok||0)}・正答率 ${pc(o.fok||0,o.f||0)}・平均 ${av(o)}・${fmtT(o.t)}`;
+  const rows=ds.filter(d=>d.seen||HIST[d.k]).map(d=>{const t=(DAY.dk||{})[d.k]||{},h=HIST[d.k]||{};
+    return `<div class="dks"><b>${esc(d.col)}</b><div>今日：${line(t)}</div><div>累計：${line(h)}</div><div>進み具合：解いた ${d.seen} / ${d.n}・習得 ${d.mast}・復習待ち ${d.due}</div></div>`}).join('');
+  return rows?`<details class="wrl" style="grid-column:1/-1"><summary>問題集ごとの記録</summary>${rows}<p class="note" style="margin:6px 0 0">累計の正解・時間は 2026/12/26 の更新以降に解いた分です。</p></details>`:'';
+}
 function renderHome(){
   ensureDay();
   const now=Date.now(),left=mkPool().filter(p=>!DAY.seen[p.id]&&(!PROG[p.id]||PROG[p.id].d<=now)).length+(SESS&&SESS.day===today()?(SESS.re||[]).length:0);
@@ -240,7 +250,8 @@ function renderHome(){
   // 正解・不正解・正答率は「その日はじめて出た問題」だけで数える(間違えたあとの復習は含めない)
   const acc=DAY.f?Math.round(DAY.fok/DAY.f*100)+'%':'–',avg=DAY.n?(DAY.t/DAY.n).toFixed(1)+'秒':'–';
   $('stats').innerHTML=[[DAY.fok,'今日の正解'],[DAY.f-DAY.fok,'今日の不正解'],[acc,'今日の正答率'],[avg,'平均時間'],[fmtT(DAY.t),'今日の時間'],[left,'今日の残り']].map(([v,l])=>`<div class="stat"><b>${esc(v)}</b><span>${l}</span></div>`).join('')
-    +(Object.keys(DAY.wr).length?`<details class="wrl" style="grid-column:1/-1"><summary>今日間違えた問題(${Object.keys(DAY.wr).length})</summary>${Object.keys(DAY.wr).map(id=>{const p=byId.get(id);return `<div>${esc(p?(p.c||p.col)+(p.c?'':' '+id.split('/').pop()):id)}${DAY.wr[id]>1?` ×${DAY.wr[id]}`:''}</div>`}).join('')}</details>`:'');
+    +(Object.keys(DAY.wr).length?`<details class="wrl" style="grid-column:1/-1"><summary>今日間違えた問題(${Object.keys(DAY.wr).length})</summary>${Object.keys(DAY.wr).map(id=>{const p=byId.get(id);return `<div>${esc(p?(p.c||p.col)+(p.c?'':' '+id.split('/').pop()):id)}${DAY.wr[id]>1?` ×${DAY.wr[id]}`:''}</div>`}).join('')}</details>`:'')
+    +deckStats(ds);
   $('decks').innerHTML=ds.length?ds.map((d,i)=>`<label class="deck"><input type="checkbox" data-k="${esc(d.k)}" ${CFG.sel[d.k]!==false?'checked':''}><span class="nm">${esc(d.col)}<small>${esc(d.cat)}</small></span><span class="ct">${d.n}問<br>習得 ${d.mast} ・ 復習 ${d.due}</span></label>`).join(''):'<div class="empty">問題がありません。下から読み込んでください。</div>';
   const sn=SESS&&SESS.n>0&&SESS.day===today();$('startBtn').textContent=sn?`続きから(${SESS.n} / 2000)`:'始める';$('resetBtn').classList.toggle('hide',!P.length);
   $('sampleNote').classList.toggle('hide',!P.some(p=>p.cat==='サンプル'));
@@ -304,8 +315,8 @@ $('impFile').onchange=async e=>{
     const n=await addProblems(out);const got=out.filter(Boolean).length;msg(got?`${n}問を追加しました。`+(n<got?`(${got-n}問は登録済み)`:''):'問題が見つかりませんでした。SGF・JSON・ZIP・sgf.gzのファイルを選んでください。');renderHome();
   }catch(err){msg('読み込めませんでした: '+err.message)}
 };
-$('expBtn').onclick=async()=>{const t=JSON.stringify({v:1,prog:PROG,cfg:CFG,sess:Q?{fresh:Q.fresh,re:Q.re,rc:Q.rc,n:Q.n,ok:Q.ok,act:elapsed()}:SESS});$('bak').value=t;try{await navigator.clipboard.writeText(t);msg('記録をコピーしました。')}catch(_){$('bak').select();msg('下の欄を全選択してコピーしてください。')}};
-$('resBtn').onclick=()=>{try{const o=JSON.parse($('bak').value);if(!o.prog)throw 0;PROG=o.prog;if(o.cfg)CFG={...CFG,...o.cfg};if(o.sess&&o.sess.n>0){SESS=o.sess;put('sess',SESS)}saveAll();renderHome();msg('記録を復元しました。')}catch(_){msg('記録の形式が正しくありません。')}};
+$('expBtn').onclick=async()=>{const t=JSON.stringify({v:1,prog:PROG,cfg:CFG,hist:HIST,sess:Q?{fresh:Q.fresh,re:Q.re,rc:Q.rc,n:Q.n,ok:Q.ok,act:elapsed()}:SESS});$('bak').value=t;try{await navigator.clipboard.writeText(t);msg('記録をコピーしました。')}catch(_){$('bak').select();msg('下の欄を全選択してコピーしてください。')}};
+$('resBtn').onclick=()=>{try{const o=JSON.parse($('bak').value);if(!o.prog)throw 0;PROG=o.prog;if(o.hist)HIST=o.hist;if(o.cfg)CFG={...CFG,...o.cfg};if(o.sess&&o.sess.n>0){SESS=o.sess;put('sess',SESS)}saveAll();renderHome();msg('記録を復元しました。')}catch(_){msg('記録の形式が正しくありません。')}};
 let clrArm=0;$('clrBtn').onclick=()=>{if(!clrArm){clrArm=1;$('clrBtn').textContent='もう一度押すと削除';setTimeout(()=>{clrArm=0;$('clrBtn').textContent='読み込んだ問題を全削除'},3000);return}
   P=SAMPLES.slice();index();put('probs',P);clrArm=0;$('clrBtn').textContent='読み込んだ問題を全削除';msg('問題を削除しました(記録は残っています)。');renderHome()};
 
@@ -436,6 +447,7 @@ function grade(ok,dt){
   const id=cur.p.id;DAY.base=DAY.base||{};if(!(id in DAY.base))DAY.base[id]=PROG[id]?{...PROG[id]}:null; // 今日の最初の記録(「今日の進捗を0に戻す」用)
   const r=PROG[id]||(PROG[id]={b:0,d:0,n:0,w:0}),retry=!!DAY.wr[id];
   r.n++;Q.n++;DAY.n++;DAY.t+=dt;DAY.seen[id]=(DAY.seen[id]||0)+1;
+  {const k=deckKey(cur.p);DAY.dk=DAY.dk||{};for(const o of[DAY.dk[k]||(DAY.dk[k]={n:0,ok:0,f:0,fok:0,t:0}),HIST[k]||(HIST[k]={n:0,ok:0,f:0,fok:0,t:0})]){o.n++;o.t+=dt;if(ok)o.ok++;if(!retry){o.f++;if(ok)o.fok++}}}
   if(ok){DAY.st=(DAY.st||0)+1;DAY.best=Math.max(DAY.best||0,DAY.st)}else DAY.st=0;
   if(!retry){Q.f=(Q.f||0)+1;DAY.f++;if(ok){Q.fok=(Q.fok||0)+1;DAY.fok++}}
   if(ok){Q.ok++;DAY.ok++;r.b=retry?0:dt<=CFG.target?Math.min(Math.max(r.b,0)+1,7):Math.max(r.b,1)}
@@ -583,6 +595,7 @@ $('startBtn').onclick=()=>{startSession(true);if(Q){cancelAnimationFrame(raf);ti
 $('dayReset').onclick=()=>{
   if(!confirm('今日解いた記録を消して、今日の最初の状態に戻します。よろしいですか？'))return;
   ensureDay();const base=DAY.base||{};
+  for(const[k,o]of Object.entries(DAY.dk||{})){const h=HIST[k];if(h)for(const f of['n','ok','f','fok','t'])h[f]=Math.max(0,(h[f]||0)-(o[f]||0))}
   for(const id of Object.keys(DAY.seen)){
     if(id in base){if(base[id])PROG[id]=base[id];else delete PROG[id]}
     else{const r=PROG[id];if(r){if(r.n<=DAY.seen[id])delete PROG[id];else{r.n-=DAY.seen[id];r.d=Math.min(r.d,dayStart())}}} // 記録を取る前に解いた分は、今日の復習に戻す
@@ -596,7 +609,7 @@ document.addEventListener('visibilitychange',()=>{const t=performance.now();if(d
 /* ---------- boot ---------- */
 (async()=>{
   await idb();
-  const [pp,pr,cf,dy,ss]=await Promise.all([get('probs'),get('prog'),get('cfg'),get('day'),get('sess')]);SESS=ss&&ss.n>0?ss:null;
+  const [pp,pr,cf,dy,ss,hs]=await Promise.all([get('probs'),get('prog'),get('cfg'),get('day'),get('sess'),get('hist')]);HIST=hs||{};SESS=ss&&ss.n>0?ss:null;
   P=Array.isArray(pp)&&pp.length?pp:SAMPLES.slice();PROG=pr||{};if(cf)CFG={...CFG,...cf,...(cf.v>=2?{}:{target:3.6}),...(cf.v>=3?{}:{v:3,shuf:1})};if(dy)DAY=dy;ensureDay();
   P=P.filter(p=>p.cat!=='サンプル'||P.every(q=>q.cat==='サンプル'));if(P.every(q=>q.cat==='サンプル'))P=SAMPLES.slice();P.sort(cmpId);
   for(const p of P)if(!p.T&&p.S)p.T=p.S.map(s=>[p.P+s,1,[]]);
