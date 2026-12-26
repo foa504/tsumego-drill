@@ -245,7 +245,7 @@ function renderHome(){
   for(const[id,k]of[['cTarget','target'],['cLimit','limit'],['cWrong','wrong'],['cRot','rot'],['cSwap','swap'],['cNew','shuf']])$(id).value=String(CFG[k]);
 }
 $('decks').addEventListener('change',e=>{const k=e.target.dataset.k;if(k!=null){CFG.sel[k]=e.target.checked;saveSoon()}});
-for(const[id,k]of[['cTarget','target'],['cLimit','limit'],['cWrong','wrong'],['cRot','rot'],['cSwap','swap'],['cNew','shuf']])$(id).addEventListener('change',e=>{CFG[k]=+e.target.value;if(k==='shuf'&&SESS&&SESS.fresh){if(CFG.shuf)shuffle(SESS.fresh);else inOrder(SESS.fresh)}saveSoon()});
+for(const[id,k]of[['cTarget','target'],['cLimit','limit'],['cWrong','wrong'],['cRot','rot'],['cSwap','swap'],['cNew','shuf']])$(id).addEventListener('change',e=>{CFG[k]=+e.target.value;if(k==='shuf'&&SESS&&SESS.fresh){if(CFG.shuf){shuffle(SESS.fresh);SESS.due&&SESS.due.sort((a,b)=>(PROG[a]?.d||0)-(PROG[b]?.d||0))}else{inOrder(SESS.fresh);SESS.due&&inOrder(SESS.due)}}saveSoon()});
 
 /* ---------- import ---------- */
 const msg=t=>{$('msg').textContent=t};
@@ -397,7 +397,7 @@ function startSession(resume,all){
   if(s.day!==today()){s.re=[];s.n=0;s.ok=0;s.act=0} // セッションの数字も朝5:00で0に戻す
   const sel=new Set(pool.map(p=>p.id)),inRe=new Set(s.re.map(r=>r.id)),have=new Set(s.fresh);
   if(s.pend&&!sel.has(s.pend))s.pend=null; // チェックを外した問題集の解きかけは出さない
-  const due=s.all?[]:pool.filter(p=>PROG[p.id]&&PROG[p.id].d<=now&&!inRe.has(p.id)&&!DAY.seen[p.id]&&p.id!==s.pend).sort((a,b)=>PROG[a.id].d-PROG[b.id].d).map(p=>p.id);
+  const due=s.all?[]:pool.filter(p=>PROG[p.id]&&PROG[p.id].d<=now&&!inRe.has(p.id)&&!DAY.seen[p.id]&&p.id!==s.pend).sort((a,b)=>PROG[a.id].d-PROG[b.id].d).map(p=>p.id);if(!CFG.shuf)inOrder(due); // 「問題集の順番」なら復習も最初のほうから
   const extra=pool.filter(p=>(s.all?!DAY.seen[p.id]:!PROG[p.id])&&!have.has(p.id)&&p.id!==s.pend).map(p=>p.id);if(CFG.shuf)shuffle(extra);
   const fresh=s.fresh.filter(id=>sel.has(id)&&(s.all||!PROG[id])&&!DAY.seen[id]).concat(extra);if(!CFG.shuf)inOrder(fresh); // 「問題集の順番」なら続きからでも並べ直す
   Q={due,fresh,ahead:[],re:(s.re||[]).filter(r=>byId.has(r.id)&&sel.has(r.id)),n:s.n,ok:s.ok,f:s.f??s.n,fok:s.fok??s.ok,act:s.act||0,seg:performance.now(),last:null,alt:0,pend:s.pend,all:!!s.all,day:today()};
@@ -408,6 +408,7 @@ function startSession(resume,all){
 function refreshDue(){
   const now=Date.now(),inQ=new Set([...Q.due,...Q.re.map(r=>r.id)]);
   for(const p of mkPool()){const r=PROG[p.id];if(r&&r.d<=now&&!inQ.has(p.id)&&!DAY.seen[p.id]&&p.id!==Q.last)Q.due.push(p.id)}
+  if(!CFG.shuf)inOrder(Q.due);
 }
 // 戻り値 {id, force}: force は間違えたときの白の応手の並び(同じ変化図を再現する)
 function pick(){
