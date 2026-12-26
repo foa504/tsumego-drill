@@ -91,6 +91,8 @@ textarea{width:100%;min-height:90px;font-size:13px;border-radius:10px;border:1px
 
   <p class="note" id="repSt" style="margin-top:0"></p>
   <div class="row" style="margin:0 0 8px"><button id="repCopy">問題の報告をコピー</button></div>
+  <div class="row" style="margin:0 0 4px"><button id="dayReset">今日の進捗を0に戻す</button></div>
+  <p class="note" style="margin-top:0">今日解いた数・時間・正誤を消し、今日初めて解いた問題は未出題に戻します。</p>
 
   <h2>設定</h2>
   <div class="set">
@@ -431,7 +433,8 @@ const elapsed=()=>Q.act+(document.hidden?0:performance.now()-Q.seg);
 function saveSess(){if(!Q)return;put('sess',{day:today(),all:Q.all,fresh:Q.fresh,re:Q.re,n:Q.n,ok:Q.ok,f:Q.f,fok:Q.fok,act:elapsed(),pend:cur&&!lock&&cur.st?cur.p.id:Q.pend||null})}
 function grade(ok,dt){
   ensureDay();
-  const id=cur.p.id,r=PROG[id]||(PROG[id]={b:0,d:0,n:0,w:0}),retry=!!DAY.wr[id];
+  const id=cur.p.id;DAY.base=DAY.base||{};if(!(id in DAY.base))DAY.base[id]=PROG[id]?{...PROG[id]}:null; // 今日の最初の記録(「今日の進捗を0に戻す」用)
+  const r=PROG[id]||(PROG[id]={b:0,d:0,n:0,w:0}),retry=!!DAY.wr[id];
   r.n++;Q.n++;DAY.n++;DAY.t+=dt;DAY.seen[id]=(DAY.seen[id]||0)+1;
   if(ok){DAY.st=(DAY.st||0)+1;DAY.best=Math.max(DAY.best||0,DAY.st)}else DAY.st=0;
   if(!retry){Q.f=(Q.f||0)+1;DAY.f++;if(ok){Q.fok=(Q.fok||0)+1;DAY.fok++}}
@@ -577,6 +580,15 @@ function tick(){raf=requestAnimationFrame(tick);if(!cur||!Q)return;
   if(Q.n&&(Q.n%5===0))hud();
 }
 $('startBtn').onclick=()=>{startSession(true);if(Q){cancelAnimationFrame(raf);tick()}};
+$('dayReset').onclick=()=>{
+  if(!confirm('今日解いた記録を消して、今日の最初の状態に戻します。よろしいですか？'))return;
+  ensureDay();const base=DAY.base||{};
+  for(const id of Object.keys(DAY.seen)){
+    if(id in base){if(base[id])PROG[id]=base[id];else delete PROG[id]}
+    else{const r=PROG[id];if(r){if(r.n<=DAY.seen[id])delete PROG[id];else{r.n-=DAY.seen[id];r.d=Math.min(r.d,dayStart())}}} // 記録を取る前に解いた分は、今日の復習に戻す
+  }
+  DAY={d:today(),n:0,ok:0,f:0,fok:0,t:0,seen:{},wr:{}};SESS=null;put('sess',null);Q=null;saveAll();renderHome();
+};
 $('resetBtn').onclick=()=>{ensureDay();for(const p of mkPool()){delete DAY.seen[p.id];delete DAY.wr[p.id]}put('day',DAY);SESS=null;put('sess',null);startSession(false,true);if(Q){cancelAnimationFrame(raf);tick()}};
 new ResizeObserver(()=>{if(cur){layout();draw(lock?{}:null)}}).observe($('bw'));
 document.addEventListener('visibilitychange',()=>{const t=performance.now();if(document.hidden){if(Q){Q.act+=t-Q.seg;Q.seg=t}saveAll()}else if(Q){Q.seg=t;if(cur&&!lock)cur.t0=t}});
