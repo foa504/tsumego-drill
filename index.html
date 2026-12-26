@@ -275,7 +275,7 @@ async function addProblems(list,rep){
   P=P.filter(p=>p.cat!=='サンプル');
   const at=new Map(P.map((p,i)=>[p.id,i]));let add=0;
   for(const p of list){if(!p)continue;if(at.has(p.id)){if(rep)P[at.get(p.id)]=p}else{at.set(p.id,P.length);P.push(p);add++}}
-  P.sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+  P.sort(cmpId);
   index();put('probs',P);return add;
 }
 $('impBtn').onclick=()=>$('impFile').click();
@@ -385,6 +385,7 @@ $('repCopy').onclick=async()=>{const t=JSON.stringify(REPS);try{await navigator.
 let Q=null;
 function ensureDay(){if(DAY.d!==today()){DAY={d:today(),n:0,ok:0,f:0,fok:0,t:0,seen:{},wr:{}};if(Q){Q.day=today();Q.re=[];Q.n=0;Q.ok=0;Q.f=0;Q.fok=0;Q.act=0;Q.seg=performance.now();refreshDue();try{hud()}catch(_){}}}DAY.seen=DAY.seen||{};DAY.wr=DAY.wr||{};if(DAY.f==null){DAY.f=DAY.n;DAY.fok=DAY.ok}}
 let SESS=null;
+const cmpId=(a,b)=>a.id.localeCompare(b.id,'ja',{numeric:true}); // 1,2,…,10 の順(文字列順だと 1,10,100 になる)
 const mkPool=()=>P.filter(p=>CFG.sel[deckKey(p)]!==false);
 const inOrder=a=>{const ix=new Map(P.map((p,i)=>[p.id,i]));return a.sort((x,y)=>(ix.get(x)??1e9)-(ix.get(y)??1e9))};
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
@@ -585,7 +586,7 @@ document.addEventListener('visibilitychange',()=>{const t=performance.now();if(d
   await idb();
   const [pp,pr,cf,dy,ss]=await Promise.all([get('probs'),get('prog'),get('cfg'),get('day'),get('sess')]);SESS=ss&&ss.n>0?ss:null;
   P=Array.isArray(pp)&&pp.length?pp:SAMPLES.slice();PROG=pr||{};if(cf)CFG={...CFG,...cf,...(cf.v>=2?{}:{target:3.6}),...(cf.v>=3?{}:{v:3,shuf:1})};if(dy)DAY=dy;ensureDay();
-  P=P.filter(p=>p.cat!=='サンプル'||P.every(q=>q.cat==='サンプル'));if(P.every(q=>q.cat==='サンプル'))P=SAMPLES.slice();
+  P=P.filter(p=>p.cat!=='サンプル'||P.every(q=>q.cat==='サンプル'));if(P.every(q=>q.cat==='サンプル'))P=SAMPLES.slice();P.sort(cmpId);
   for(const p of P)if(!p.T&&p.S)p.T=p.S.map(s=>[p.P+s,1,[]]);
   index();renderHome();
   {const sy=await get('sync');if(sy)SYNC={...SYNC,...sy};syncUi();REPS=(await get('reports'))||[];repUi();if(SYNC.tok){syncRepo(false).then(pushReports)}}
