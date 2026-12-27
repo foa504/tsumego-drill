@@ -140,7 +140,7 @@ textarea{width:100%;min-height:90px;font-size:13px;border-radius:10px;border:1px
   <div id="jNo" class="decks"><div class="empty">定石のデータがまだありません。下の「非公開リポジトリから自動で追加」にトークンを入れるか、定石データのZIPを読み込んでください。</div></div>
   <div id="jYes" class="hide">
     <div class="md" id="jMode">
-      <button data-m="f" aria-pressed="true"><b>固定で覚える</b><span>1図1問。相手の応手は本のとおり</span></button>
+      <button data-m="f" aria-pressed="true"><b>固定で覚える</b><span>1局面1問。本の分岐を順に全部打つ</span></button>
       <button data-m="r" aria-pressed="false"><b>ランダムで試す</b><span>1型1問。相手の応手は毎回変わる</span></button>
     </div>
     <button class="go" id="jStart">始める</button>
@@ -163,7 +163,7 @@ textarea{width:100%;min-height:90px;font-size:13px;border-radius:10px;border:1px
       <select id="jcRot"><option value="0">本と同じ</option><option value="1">ランダム</option></select>
       <label for="jcNum">石に手順の番号を表示</label>
       <select id="jcNum"><option value="1">する</option><option value="0">しない</option></select>
-      <label for="jcFin">打ち終わったあと<small>盤をタップするとすぐ次へ進みます</small></label>
+      <label for="jcFin">打ち終わったあと<small>分岐の間も同じ。盤をタップするとすぐ進みます</small></label>
       <select id="jcFin"><option value="1">すぐ次へ</option><option value="1500">1.5秒見せて次へ</option><option value="3000">3秒見せて次へ</option><option value="0">タップするまで待つ</option></select>
     </div>
     <div class="row" style="margin:12px 0 0"><button id="jPre">解説の画像をまとめて保存</button><button id="jReset">今日の定石の進捗を0に戻す</button></div>
@@ -406,7 +406,7 @@ $('impFile').onchange=async e=>{
   }catch(err){msg('読み込めませんでした: '+err.message)}
 };
 $('expBtn').onclick=async()=>{const t=JSON.stringify({v:1,prog:PROG,cfg:CFG,hist:HIST,jo:{p:JP,h:JH,c:JC},sess:Q?{fresh:Q.fresh,re:Q.re,rc:Q.rc,n:Q.n,ok:Q.ok,act:elapsed()}:SESS});$('bak').value=t;try{await navigator.clipboard.writeText(t);msg('記録をコピーしました。')}catch(_){$('bak').select();msg('下の欄を全選択してコピーしてください。')}};
-$('resBtn').onclick=()=>{try{const o=JSON.parse($('bak').value);if(!o.prog)throw 0;PROG=o.prog;if(o.hist)HIST=o.hist;if(o.jo){JP=o.jo.p||{};JH={f:{},r:{},...(o.jo.h||{})};JC={...JC,...(o.jo.c||{})};jSave();jHomeR()}if(o.cfg)CFG={...CFG,...o.cfg};if(o.sess&&o.sess.n>0){SESS=o.sess;put('sess',SESS)}saveAll();renderHome();msg('記録を復元しました。')}catch(_){msg('記録の形式が正しくありません。')}};
+$('resBtn').onclick=()=>{try{const o=JSON.parse($('bak').value);if(!o.prog)throw 0;PROG=o.prog;if(o.hist)HIST=o.hist;if(o.jo){JP=o.jo.p||{};JH={f:{},r:{},...(o.jo.h||{})};JC={...JC,v:0,...(o.jo.c||{})};jMig();jSave();jHomeR()}if(o.cfg)CFG={...CFG,...o.cfg};if(o.sess&&o.sess.n>0){SESS=o.sess;put('sess',SESS)}saveAll();renderHome();msg('記録を復元しました。')}catch(_){msg('記録の形式が正しくありません。')}};
 let clrArm=0;$('clrBtn').onclick=()=>{if(!clrArm){clrArm=1;$('clrBtn').textContent='もう一度押すと削除';setTimeout(()=>{clrArm=0;$('clrBtn').textContent='読み込んだ問題を全削除'},3000);return}
   P=SAMPLES.slice();index();put('probs',P);clrArm=0;$('clrBtn').textContent='読み込んだ問題を全削除';msg('問題を削除しました(記録は残っています)。');renderHome()};
 
@@ -701,7 +701,7 @@ document.addEventListener('visibilitychange',()=>{const t=performance.now();if(d
    データ(joseki.json)の形: types[i] = {id,b:本の番号,no,nm,ch,tag[],p:自分の色,pg[]:解説ページ,bs[][黒石,白石],ln[][図番号,題,種別G/J/B/N,色,土台,手順,ページ,出題するか,始点の節],g{色:{n:[節],r:[[始点の節,土台]]}}}
    節 = [0自分の番/1相手の番, [[手, 次の節, 0良い手/1ふつうの定石/2悪い手/3参考, 線の番号, 重み]…]] */
 let J=null,JT=new Map(),JU={f:[],r:[]},JP={},JH={f:{},r:{}},JD=null,JS={f:null,r:null};
-let JC={mode:'f',bk:[],tg:[],crit:80,side:0,shuf:0,rot:0,num:1,fin:1500,full:0};
+let JC={mode:'f',bk:[],tg:[],crit:80,side:0,shuf:0,rot:0,num:1,fin:1500,full:0,v:0};
 const JTAGS=['星','小目','高目','目外し','三三','その他'];
 const jday0=()=>({n:0,ok:0,f:0,fok:0,t:0,mv:0,mok:0,seen:{},wr:{},bk:{},base:{}});
 function jEnsure(){if(!JD||JD.d!==today()){JD={d:today(),f:jday0(),r:jday0()};for(const m of['f','r'])JS[m]=null;if(jq){Object.assign(jq,{day:today(),n:0,ok:0,f:0,fok:0,mv:0,mok:0,t:0,re:[]});jDue()}}}
@@ -709,15 +709,36 @@ let jSaveT=0;function jSave(){put('jprog',JP);put('jcfg',JC);put('jday',JD);put(
 function jSoon(){clearTimeout(jSaveT);jSaveT=setTimeout(jSave,600)}
 function jSaveSess(){if(jq){JS[jq.mode]=jSnap()}put('jsess',{day:today(),...JS})}
 const jSnap=()=>({day:today(),only:jq.only,all:jq.all,fresh:jq.fresh,re:jq.re,n:jq.n,ok:jq.ok,f:jq.f,fok:jq.fok,mv:jq.mv,mok:jq.mok,pend:jq.pend||(jc&&!jc.rev&&!jc.fin?jc.u.id:jHold&&!jHold.fin?jHold.u.id:null)});
+const jLcp=(a,b)=>{let i=0;while(i<a.length&&i<b.length&&a[i]===b[i])i++;return i};
 function jLoad(o){
   if(!o||o.kind!=='joseki'||!Array.isArray(o.types))return 0;
   J=o;JT=new Map(o.types.map((t,i)=>[t.id,t]));JU={f:[],r:[]};
   for(const t of o.types){
-    t.ln.forEach((l,i)=>{if(l[7])JU.f.push({id:t.id+':'+l[0]+(t.ln.findIndex(q=>q[7]&&q[0]===l[0])===i?'':'~'+i),t,li:i})});
+    // 固定: 始まりの局面が同じ図は1問にまとめる。rq=全部打つ線, fg=図番号(表示用), old=前の版の問題の名前
+    const g=new Map();t.ln.forEach((l,i)=>{if(!l[7])return;const k=l[3]+l[8],o=g.get(k)||g.set(k,[]).get(k);o.push({i,c:l[2],m:jMvs(l[5]),old:t.id+':'+l[0]+(t.ln.findIndex(q=>q[7]&&q[0]===l[0])===i?'':'~'+i)})});
+    for(const L of g.values()){
+      const l0=t.ln[L[0].i],mine=d=>(d%2?jOP[l0[5][0]]:l0[5][0])===l0[3];let R=L.filter(x=>x.c==='G');
+      // ふつうの定石は、自分から選ぶ手なら必須にしない。相手の応手で分かれるものは必須に入れる
+      if(R.length)for(const x of L)if(x.c==='J'){const d=Math.max(...R.map(r=>jLcp(r.m,x.m)));if(d>=x.m.length||!mine(d))R.push(x)}
+      if(!R.length)R=L.slice();R.sort((a,b)=>a.i-b.i);
+      // ほかの線と分かれたあとに自分の手がない線(途中までの図など)は、打つ線から外す
+      const rq=R.slice();for(let a=rq.length;a--;){const x=rq[a];if(rq.some(y=>y!==x&&!x.m.slice(jLcp(x.m,y.m)).some((_,k)=>mine(jLcp(x.m,y.m)+k))))rq.splice(a,1)}
+      JU.f.push({id:R[0].old+(L.length>1?'+':''),t,li:rq[0].i,rq:rq.map(x=>x.i),fg:R.map(x=>t.ln[x.i][0]),nd:l0[8],pl:l0[3],old:L.length>1?R.map(x=>x.old):null,ord:L[0].i});
+    }
     JU.r.push({id:t.id+':R',t,li:-1});
   }
   for(const m of['f','r'])JU[m].by=new Map(JU[m].map((u,i)=>(u.ix=i,[u.id,u])));
   return JU.f.length;
+}
+// 1図1問だったころの記録を、まとめた問題に引き継ぐ(全部の図を解いてあれば、いちばん進みの遅い図に合わせる)
+function jMig(){
+  if(!J||JC.v>=2)return;const D=JD&&JD.f,S=JS.f,mp=new Map();
+  for(const u of JU.f)if(u.old){for(const o of u.old)mp.set(o,u.id);const a=u.old.map(o=>JP[o]);
+    if(a.every(Boolean)&&!JP[u.id])JP[u.id]={b:Math.min(...a.map(r=>r.b)),d:Math.min(...a.map(r=>r.d)),n:Math.max(...a.map(r=>r.n)),w:Math.max(...a.map(r=>r.w))};
+    if(D){if(u.old.every(o=>D.seen[o]))D.seen[u.id]=1;if(u.old.some(o=>o in D.base)&&!(u.id in D.base))D.base[u.id]=null;const w=Math.max(0,...u.old.map(o=>D.wr[o]||0));if(w)D.wr[u.id]=w}
+    for(const o of u.old){delete JP[o];if(D){delete D.seen[o];delete D.wr[o];delete D.base[o]}}}
+  if(S){const h=new Set(),f=x=>mp.get(x)||x;S.re=(S.re||[]).map(r=>({...r,id:f(r.id)})).filter(r=>!h.has(r.id)&&h.add(r.id));if(S.pend)S.pend=f(S.pend)}
+  JC.v=2;jSave();
 }
 const jMatch=(t,bk,tg)=>(!bk.length||bk.includes(J.books[t.b].id))&&(!tg.length||t.tag.some(x=>tg.includes(x)));
 const jPool=(m,only)=>J?JU[m].filter(u=>only?u.t.id===only:jMatch(u.t,JC.bk,JC.tg)):[];
@@ -747,7 +768,7 @@ function jHomeR(){
     +(wr.length?`<details class="wrl" style="grid-column:1/-1"><summary>今日間違えた定石(${wr.length})</summary>${wr.map(id=>{const u=JU[m].by.get(id);return u?`<div>${esc(jName(u))}${D.wr[id]>1?` ×${D.wr[id]}`:''}</div>`:''}).join('')}</details>`:'')
     +`<details class="wrl" style="grid-column:1/-1"><summary>書籍ごとの記録</summary>${bkrow}</details>`;
   const F=new Map();for(const u of JU.f){const o=F.get(u.t.id)||F.set(u.t.id,[0,0]).get(u.t.id);o[1]++;if(JP[u.id]&&JP[u.id].b>=4)o[0]++}
-  $('jTypes').innerHTML=J.types.filter(t=>jMatch(t,JC.bk,JC.tg)).map(t=>{const o=F.get(t.id)||[0,0],r=JP[t.id+':R'];return `<div class="deck"><span class="nm">${esc(t.no)}　${esc(t.nm)}<small>${esc(J.books[t.b].s)}・${esc(t.tag.join('・'))}・習得 ${o[0]}/${o[1]}図${r?`・ランダム ${r.n}回`:''}</small></span><button data-t="${esc(t.id)}">解く</button></div>`}).join('');
+  $('jTypes').innerHTML=J.types.filter(t=>jMatch(t,JC.bk,JC.tg)).map(t=>{const o=F.get(t.id)||[0,0],r=JP[t.id+':R'];return `<div class="deck"><span class="nm">${esc(t.no)}　${esc(t.nm)}<small>${esc(J.books[t.b].s)}・${esc(t.tag.join('・'))}・習得 ${o[0]}/${o[1]}問${r?`・ランダム ${r.n}回`:''}</small></span><button data-t="${esc(t.id)}">解く</button></div>`}).join('');
   for(const[id,k]of JSEL)$(id).value=String(JC[k]);
 }
 const JSEL=[['jcCrit','crit'],['jcSide','side'],['jcShuf','shuf'],['jcRot','rot'],['jcNum','num'],['jcFin','fin']];
@@ -764,7 +785,9 @@ $('jReset').onclick=()=>{
   jEnsure();for(const m of['f','r']){const D=JD[m];for(const[k,o]of Object.entries(D.bk)){const h=JH[m][k];if(h)for(const f in o)h[f]=Math.max(0,(h[f]||0)-o[f])}for(const[id,r]of Object.entries(D.base)){if(r)JP[id]=r;else delete JP[id]}JD[m]=jday0();JS[m]=null}
   jSave();jHomeR();
 };
-const jName=u=>{const t=u.t,l=u.li>=0?t.ln[u.li]:null;return `${J.books[t.b].s} ${t.no}${l?' '+l[0]:''}`};
+// 図番号のまとめ書き: 3・5図 / 3図ほか4
+const jFg=u=>{const a=u.fg;if(!a)return'';if(a.length<2)return a[0];const n=a.map(x=>(/^(\d+)図$/.exec(x)||[])[1]);return a.length>4||n.some(x=>!x)?`${a[0]}ほか${a.length-1}`:n.join('・')+'図'};
+const jName=u=>`${J.books[u.t.b].s} ${u.t.no}${u.fg?' '+jFg(u):''}`;
 /* ---------- 定石: 出題の順 ---------- */
 let jq=null,jc=null,jHold=null,jHis=[],jIx=0,jFinT=0;
 const jSort=(m,a)=>JC.shuf?shuffle(a):a.sort((x,y)=>(JU[m].by.get(x)?.ix??1e9)-(JU[m].by.get(y)?.ix??1e9));
@@ -798,34 +821,59 @@ const jNB=k=>{const x=k.charCodeAt(0),y=k.charCodeAt(1),o=[];if(x>97)o.push(Stri
 function jPlay(st,k,c){st.set(k,c);const o=jOP[c],kill=v=>{for(const n of [k,...jNB(k)])if(st.get(n)===v){const g=new Set([n]),q=[n];let lib=false;while(q.length)for(const m of jNB(q.pop())){const w=st.get(m);if(!w)lib=true;else if(w===v&&!g.has(m)){g.add(m);q.push(m)}}if(!lib)for(const s of g)st.delete(s)}};kill(o);kill(c)}
 const jBase=(t,i)=>{const st=new Map(),b=t.bs[i];b.forEach((s,j)=>{for(let k=0;k<s.length;k+=2)st.set(s.slice(k,k+2),j?'W':'B')});return st};
 const jMvs=s=>s.slice(1).match(/../g);
-// rec: 見直し用。前に出た手順(相手の応手も同じ)をもう一度打つ
+// 1問の状態。固定は req(打つ線の一覧)を1本ずつ済ませ、終わるたびに分かれ道まで戻る。ランダムは本の線を1本たどる(graph)
+// rec: 見直し用。固定は同じ問題を最初から、ランダムは前に出た手順(相手の応手も同じ)をもう一度
 function jNew(u,rec){
-  const t=u.t,c={u,t,rev:!!rec,seq:[],mi:0,mv:0,miss:0,hint:null,cur:0,fin:0,act:0,seg:performance.now(),vis:new Set(),ls:-1,note:null};
-  if(rec){Object.assign(c,{pl:rec.pl,node:rec.node0,node0:rec.node0,bi:rec.bi,fol:rec.fol.slice(),col:rec.col0,col0:rec.col0,cls:'G',ls:rec.ls,ti:rec.ti,pre:rec.pre})}
-  else if(u.li>=0){const l=t.ln[u.li];Object.assign(c,{pl:l[3],node:l[8],node0:l[8],bi:l[4],fol:jMvs(l[5]),col:l[5][0],cls:l[2],ls:u.li,pre:l[9]||''})}
+  const t=u.t,c={u,t,rev:!!rec,seq:[],path:[],mv:0,miss:0,hint:null,cur:0,fin:0,br:0,act:0,seg:performance.now(),vis:new Set(),ls:-1,note:null,opt:null,tr:new Map(),req:null};
+  if(u.rq){const l=t.ln[u.li];Object.assign(c,{pl:u.pl,node0:u.nd,bi:l[4],col0:l[5][0],pre:l[9]||'',ls:u.li,req:u.rq.map(i=>({i,m:jMvs(t.ln[i][5]),dn:0}))})}
+  else if(rec)Object.assign(c,{pl:rec.pl,node0:rec.node0,bi:rec.bi,col0:rec.col0,pre:rec.pre,ls:rec.ls,req:[{i:rec.ls,m:rec.fol.slice(),dn:0}]});
   else{const all=Object.entries(t.g).flatMap(([p,g])=>g.r.map(r=>[p,r,g.n[r[0]][1].reduce((a,e)=>a+(e[2]<2?e[4]:0),0)||1]));let w=Math.random()*all.reduce((a,x)=>a+x[2],0),k=0;while(k<all.length-1&&(w-=all[k][2])>0)k++;
-    const[p,r]=all[k];Object.assign(c,{pl:p,node:r[0],node0:r[0],bi:r[1],fol:null,cls:'G',pre:r[2]||''});c.col=t.g[p].n[r[0]][0]===0?p:jOP[p]}
-  c.col0=c.col;if(c.ti==null)c.ti=JC.rot?Math.random()*8|0:0;c.st=jBase(t,c.bi);c.st0=new Map(c.st);
+    const[p,r]=all[k];Object.assign(c,{pl:p,node0:r[0],bi:r[1],col0:t.g[p].n[r[0]][0]===0?p:jOP[p],pre:r[2]||''})}
+  c.node=c.node0;c.col=c.col0;c.ti=rec?rec.ti:JC.rot?Math.random()*8|0:0;c.st=jBase(t,c.bi);c.st0=new Map(c.st);
   return c;
 }
 const jEdges=c=>c.node>=0?c.t.g[c.pl].n[c.node][1]:[];
 const jMine=c=>c.col===c.pl;
-// その番で本にある次の手。null なら終わり
+const jOn=(c,m)=>m.length>c.path.length&&c.path.every((k,i)=>k===m[i]);
+const jRem=c=>c.req.filter(r=>!r.dn&&jOn(c,r.m));
+// その番で打つ手(先頭が本の順で次の線の手)。null なら、その線は終わり
 function jWant(c){
-  if(c.fol)return c.mi<c.fol.length?[c.fol[c.mi]]:null;
+  if(c.opt)return c.opt.i<c.opt.m.length?[c.opt.m[c.opt.i]]:null;
+  if(c.req){const R=jRem(c);if(R.length)c.ls=R[0].i;return R.length?[...new Set(R.map(r=>r.m[c.path.length]))]:null}
   const E=jEdges(c).filter(e=>e[2]<2&&!c.vis.has(e[1])),g=E.filter(e=>e[2]===0),a=g.length?g:(jMine(c)?E:[]);
   return a.length?a.slice().sort((x,y)=>y[4]-x[4]).map(e=>e[0]):null;
 }
 function jMove(c,k){
-  const e=jEdges(c).find(x=>x[0]===k);c.vis.add(c.node);c.node=e?e[1]:-1;if(e&&!c.fol)c.ls=e[3];
-  jPlay(c.st,k,c.col);c.seq.push([k,c.col]);c.col=jOP[c.col];c.mi++;
+  const e=jEdges(c).find(x=>x[0]===k);if(jMine(c)&&!c.rw)(c.tr.get(c.node)||c.tr.set(c.node,new Set()).get(c.node)).add(k);
+  c.vis.add(c.node);c.node=e?e[1]:-1;if(e&&(!c.req||c.opt))c.ls=e[3];
+  jPlay(c.st,k,c.col);c.seq.push([k,c.col]);c.path.push(k);c.col=jOP[c.col];if(c.opt)c.opt.i++;
+  if(c.req&&!c.rw)for(const r of c.req)if(!r.dn&&r.m.length===c.path.length&&jLcp(r.m,c.path)===r.m.length){r.dn=1;c.ls=r.i}
 }
-function jStep(){ // 相手の手を進めて、自分の番か終わりで止まる
+// 本にあるほかの正解 k を打ったときの、その先の手順(線 li をたどる)
+function jRest(c,k,li){
+  const t=c.t,N=t.g[c.pl].n,go=l=>{let a=l[8];const M=jMvs(l[5]);for(let i=0;i<M.length;i++){if(a===c.node&&M[i]===k)return M.slice(i+1);const e=a>=0&&N[a][1].find(x=>x[0]===M[i]);if(!e)return null;a=e[1]}return null};
+  for(const l of [t.ln[li],...t.ln])if(l&&l[3]===c.pl&&(l[2]==='G'||l[2]==='J')){const r=go(l);if(r)return r}return[];
+}
+function jStep(){ // 相手の手を進めて、自分の番か、線の終わりで止まる
   const c=jc;
-  for(;;){const w=jWant(c);if(!w){jFinish();return}
-    if(jMine(c)||JC.side){c.want=w;if(!jMine(c)&&!c.fol){const E=jEdges(c).filter(e=>e[2]===0&&!c.vis.has(e[1]));c.pick=jRnd(E)}else c.pick=null;break}
-    jMove(c,c.fol?w[0]:jRnd(jEdges(c).filter(e=>e[2]===0&&!c.vis.has(e[1]))))}
+  for(;;){const w=jWant(c);if(!w){if(c.opt&&jRem(c).length){c.opt=null;continue}if(c.req&&c.req.some(r=>!r.dn))jFork();else jFinish();return}
+    const G=()=>jRnd(jEdges(c).filter(e=>e[2]===0&&!c.vis.has(e[1])));
+    if(jMine(c)||JC.side){c.want=w;c.pick=!jMine(c)&&!c.req?G():null;break}
+    jMove(c,c.req?w[0]:G())}
   jShow();
+}
+// 1本打ち終わった。残りの線のうち、いまの手順といちばん長く重なるものの分かれ道まで戻る
+function jFork(){
+  const c=jc;let R=null,d=-1;for(const r of c.req)if(!r.dn){const n=jLcp(r.m,c.path);if(n>d){d=n;R=r}}
+  const own=(d%2?jOP[c.col0]:c.col0)===c.pl,at=c.path.slice(0,d),left=new Set(c.req.filter(r=>!r.dn&&r.m.length>d&&jLcp(r.m,at)===d).map(r=>r.m[d])).size,dn=c.req.filter(r=>r.dn).length;
+  const wasOpt=!!c.opt,on=c.ls>=0?esc(jZ(c,c.ls)):'';c.br={d,own,left,opt:wasOpt};c.want=null;c.hint=null;c.opt=null;jHalt();
+  jSay((wasOpt?`<b class="ok">○</b> ${on}も正解です。`:`<b class="ok">○</b> 分岐 ${dn}/${c.req.length} まで終わり。`)+(own?`分かれ道に戻ります。本のおすすめは${wasOpt?'':'あと'}${left}つあります。`:'次は相手が別の手を打ちます。'),true);jShow();
+  if(JC.fin)jFinT=setTimeout(()=>{if(jc===c&&c.br&&$('jv').classList.contains('hide'))jBack()},Math.max(900,JC.fin));
+}
+function jBack(){
+  clearTimeout(jFinT);const c=jc,b=c&&c.br;if(!b)return;const mv=c.path.slice(0,b.d);c.br=0;
+  Object.assign(c,{st:new Map(c.st0),seq:[],path:[],node:c.node0,col:c.col0,vis:new Set(),rw:1});for(const k of mv)jMove(c,k);c.rw=0;
+  jSay(b.own?`本のおすすめは${b.opt?'':'あと'}${b.left}つあります。「済」以外の手を打ってください。`:'');jGo();jStep();
 }
 const jRnd=E=>{let w=Math.random()*E.reduce((a,e)=>a+(e[4]||1),0);for(const e of E)if((w-=e[4]||1)<=0)return e[0];return E[E.length-1][0]};
 function jNext(){
@@ -834,31 +882,32 @@ function jNext(){
   jq.last=id;jc=jNew(JU[jq.mode].by.get(id));jIx=jHis.length;jHold=null;$('jDone').classList.add('hide');$('jcv').classList.remove('hide');$('jd').classList.remove('fin');
   jSay('');jRegion();jStep();
 }
-const jPush=c=>{jHis.push({u:c.u,pl:c.pl,node0:c.node0,bi:c.bi,col0:c.col0,fol:c.fol&&c.mi<=c.fol.length&&!c.sw?c.fol:c.seq.map(x=>x[0]),ls:c.ls,ti:c.ti,pre:c.pre});if(jHis.length>30)jHis.shift()};
+const jRec=c=>({u:c.u,pl:c.pl,node0:c.node0,bi:c.bi,col0:c.col0,fol:c.path.slice(),ls:c.ls,ti:c.ti,pre:c.pre});
+const jPush=c=>{jHis.push(jRec(c));if(jHis.length>30)jHis.shift()};
 const jZ=(c,i)=>{const l=c.t.ln[i];return l?`${l[0]}「${l[1]}」`:''};
 function jTap(k){
-  const c=jc;if(!c)return;if(c.fin){if(!c.rev)jNext();else jSay(c.note||'',true);return}
-  if(c.st.has(k))return;
-  const mine=jMine(c),E=jEdges(c),e=E.find(x=>x[0]===k);
-  let ok=c.want.includes(k);
-  // 固定でも、同じ局面で本に良い手がほかにあれば正解にして、その図の続きに進む
-  if(!ok&&mine&&c.cls==='G'&&!c.rev&&e&&e[2]===0){ok=true;c.fol=null;c.sw=1;c.ls=e[3];jSay(`<b>${esc(jZ(c,e[3]))}</b>の手です。その図の続きに進みます。`,true)}
-  else if(ok&&!c.keep)jSay('');
-  if(ok){if(mine||JC.side){c.mv++;if(c.cur)c.miss++}c.hint=null;c.cur=0;jMove(c,k);jStep();return}
-  let t,ln=-1;
-  if(!mine&&e&&e[2]===0){jSay(`それも本にある応手です（${esc(jZ(c,e[3]))}）。ここでは別の手を打ってください。`,true);c.hint=c.hint||{};c.hint.soft=k;jDraw();return}
-  if(mine&&e&&(e[2]===1||e[2]===3||(e[2]===0&&c.cls!=='G'))){jSay(`${e[2]===3?'参考図に出てくる手':'これも本にある手'}です（${esc(jZ(c,e[3]))}）。ここでは別の手を打ってください。`,true,e[3]);c.hint=c.hint||{};c.hint.soft=k;jDraw();return}
+  const c=jc;if(!c)return;if(c.br){jBack();return}if(c.fin){if(!c.rev)jNext();else jSay(c.note||'',true);return}
+  if(!k||c.st.has(k))return;
+  const mine=jMine(c),e=jEdges(c).find(x=>x[0]===k),tr=c.tr.get(c.node),soft=(h,ln=-1)=>{jSay(h,true,ln);c.hint=c.hint||{};c.hint.soft=k;jDraw()};
+  let ok=c.want.includes(k),t,ln=-1;
+  if(!ok&&mine&&c.req&&tr&&tr.has(k)){jSay('その手はもう打ちました。「済」以外の手を打ってください。');return}
+  // 本にあるほかの正解(ふつうの定石など)。間違いにせず、その図の続きを打つ
+  if(!ok&&mine&&e&&e[2]<2){ok=true;if(c.req)c.opt={m:[k,...jRest(c,k,e[3])],i:0};jSay(`<b class="ok">○</b> ${e[2]===1?'ふつうの定石':'これも本の正解'}です（${esc(jZ(c,e[3]))}）。`,true)}
+  else if(ok)jSay('');
+  if(ok){c.mv++;if(c.cur)c.miss++;c.hint=null;c.cur=0;jMove(c,k);jStep();return}
+  if(!mine&&e&&e[2]===0){soft(`それも本にある応手です（${esc(jZ(c,e[3]))}）。ここでは別の手を打ってください。`);return}
+  if(mine&&e&&e[2]===3){soft(`参考図に出てくる手です（${esc(jZ(c,e[3]))}）。本のおすすめは別の手です。`,e[3]);return}
   if(e){ln=e[3];const l=c.t.ln[ln];t=l&&l[3]!==c.pl?`${esc(jZ(c,ln))}でとがめられる手です。`:`${esc(jZ(c,ln))}の手です。本では良くないとされています。`}
   else t='本に出てこない手です。';
-  c.cur=1;c.hint={bad:k,good:c.pick?[c.pick]:c.want};jSay(`<b class="ng">✕</b> ${t}印の所が本の手です。`,true,ln);jDraw();
+  c.cur=1;c.hint={bad:k,good:[c.pick||c.want[0]]};jSay(`<b class="ng">✕</b> ${t}印の所が本の手です。`,true,ln);jDraw();
 }
-$('jSkip').onclick=()=>{const c=jc;if(!c)return;if(c.fin){jReplay(c);return}if(c.hint&&c.hint.good)return;c.cur=1;c.hint={good:c.pick?[c.pick]:c.want};jSay('印の所が本の手です。タップすると先へ進みます。',true);jDraw()};
+$('jSkip').onclick=()=>{const c=jc;if(!c||c.br)return;if(c.fin){jReplay(c);return}if(c.hint&&c.hint.good)return;c.cur=1;c.hint={good:[c.pick||c.want[0]]};jSay('印の所が本の手です。タップすると先へ進みます。',true);jDraw()};
 let jPg=-1;
 function jSay(h,raw,ln=-1){jPg=ln;const l=ln>=0&&jc?jc.t.ln[ln]:null;$('jMsg').innerHTML=`<span>${raw?h:esc(h)}</span>`+(l?'<button id="jSee">この図を見る</button>':'');if(l)$('jSee').onclick=()=>jOpen(jc.t,l[6])}
-function jReplay(c){clearTimeout(jFinT);const r={u:c.u,pl:c.pl,node0:c.node0,bi:c.bi,col0:c.col0,fol:c.seq.map(x=>x[0]),ls:c.ls,ti:c.ti,pre:c.pre};if(!c.rev){jHold=c;jIx=jHis.length}jc=jNew(c.u,r);jSay('');jRegion();jStep()}
+function jReplay(c){clearTimeout(jFinT);const r=jRec(c);if(!c.rev){jHold=c;jIx=jHis.length}jc=jNew(c.u,r);jSay('');jRegion();jStep()}
 function jFinish(){
   const c=jc;c.fin=1;c.want=null;c.hint=null;const good=c.mv-c.miss,rt=c.mv?good/c.mv*100:100,ok=c.mv?(JC.crit>=100?!c.miss:rt>=JC.crit):true;
-  const l=c.ls>=0?c.t.ln[c.ls]:null,nm=l?jZ(c,c.ls):'';
+  const l=c.ls>=0?c.t.ln[c.ls]:null,nm=c.u.rq&&c.u.fg.length>1?`分岐 ${c.req.length}本（${jFg(c.u)}）`:l?jZ(c,c.ls):'';
   c.note=`<b class="${ok?'ok':'ng'}">${ok?'○ できました':'✕ もう一度'}</b>　着手 ${good}/${c.mv}　${esc(nm)}`;
   if(!c.rev&&c.mv){jGrade(ok,jDt(c),c.mv,good);if(JC.fin)jFinT=setTimeout(()=>{if(jc===c&&$('jv').classList.contains('hide'))jNext()},JC.fin)}
   jSay(c.note,true);jShow();
@@ -877,25 +926,25 @@ function jGrade(ok,dt,mv,mok){
   r.d=dayStart()+INT[r.b]*864e5;if(jq.n%30===0)jDue();jSoon();
 }
 function jShow(){ // 画面の文字とボタン
-  const c=jc,u=c.u,l=u.li>=0?c.t.ln[u.li]:null;
+  const c=jc,N=c.u.rq?c.req.length:0,dn=N?c.req.filter(r=>r.dn).length:0;
   $('jhN').textContent=jq.n;const D=JD[jq.mode],left=jq.due.filter(x=>!D.seen[x]).length+jq.fresh.filter(x=>!D.seen[x]).length+jq.re.length;$('jhL').textContent=`問・残り${left}`;
   $('jhM').textContent=c.mv?`${c.mv-c.miss}/${c.mv}`:'–';$('jhA').textContent=jpc(jq.fok,jq.f);
-  const turn=c.fin?c.pl:c.col;$('jSt').style.background=turn==='B'?'#111':'#f6f3ec';
+  const turn=c.fin||c.br?c.pl:c.col;$('jSt').style.background=turn==='B'?'#111':'#f6f3ec';
   $('jTx').textContent=c.fin?'終わり':JC.side?(c.col==='B'?'黒の手':'白の手'):(c.pl==='B'?'黒番':'白番');
-  $('jC').textContent=`${J.books[c.t.b].s} ${c.t.no}${l?' '+l[0]:''}　${c.t.nm}`;
+  $('jC').textContent=`${N>1?`分岐 ${Math.max(1,Math.min(N,dn+(c.fin||c.br?0:1)))}/${N}　`:''}${jName(c.u)}　${c.t.nm}`;
   $('jRv').classList.toggle('hide',!c.rev);
   $('jPrev').disabled=c.rev?jIx<=0:!jHis.length;$('jFwd').disabled=!c.rev;$('jFwd').textContent=c.rev&&jIx<jHis.length-1?'1つ先の定石 ▶':'元の問題へ ▶';$('jFwd').classList.toggle('hi',c.rev);
-  $('jSkip').textContent=c.fin?'もう一度打つ':'わからない';$('jEnd').textContent=c.fin&&!c.rev?'次へ':'中断';$('jEnd').classList.toggle('hi',!!(c.fin&&!c.rev));
+  $('jSkip').textContent=c.fin?'もう一度打つ':'わからない';$('jSkip').disabled=!!c.br;$('jEnd').textContent=c.br?'次の分岐へ':c.fin&&!c.rev?'次へ':'中断';$('jEnd').classList.toggle('hi',!!(c.br||(c.fin&&!c.rev)));
   if(c.seq.length)jReveal([c.seq[c.seq.length-1][0]]);jDraw();
 }
 $('jPrev').onclick=()=>{const c=jc;if(!c&&!jHis.length)return;clearTimeout(jFinT);if(c&&!c.rev){jHalt();jHold=c;jIx=jHis.length}if(jIx<=0)return;jIx--;const r=jHis[jIx];$('jDone').classList.add('hide');$('jcv').classList.remove('hide');$('jd').classList.remove('fin');jc=jNew(r.u,r);jSay('');jRegion();jStep()};
 $('jFwd').onclick=()=>{if(!jc||!jc.rev)return;if(jIx<jHis.length-1){jIx++;const r=jHis[jIx];jc=jNew(r.u,r);jSay('');jRegion();jStep();return}
-  jIx=jHis.length;jc=jHold;jHold=null;if(!jc){jNext();return}if(!jc.fin)jGo();jSay(jc.fin?jc.note:'',true);jRegion();jShow()};
-$('jEnd').onclick=()=>{if(jc&&jc.fin&&!jc.rev){jNext();return}jClose()};
+  jIx=jHis.length;jc=jHold;jHold=null;if(!jc){jNext();return}if(jc.br){jRegion();jBack();return}if(!jc.fin)jGo();jSay(jc.fin?jc.note:'',true);jRegion();jShow()};
+$('jEnd').onclick=()=>{if(jc&&jc.br){jBack();return}if(jc&&jc.fin&&!jc.rev){jNext();return}jClose()};
 function jClose(){clearTimeout(jFinT);if(jq){jSave();JS[jq.mode]=jSnap()}jq=null;jc=null;jHold=null;$('jd').classList.add('hide');$('home').classList.remove('hide');jHomeR()}
 $('jHome').onclick=jClose;
 $('jFull').onclick=()=>{if(!jc)return;JC.full=jG.cell<=jMinC()*1.03?0:1;jSoon();jG.mode=JC.full?'w':'r';jLay();jDraw()};
-$('jRep').onclick=()=>{if(!jc)return;const c=jc;REPS.push({id:c.u.id,c:jName(c.u),col:'定石',ti:c.ti,mv:c.seq.map(x=>x[1]+x[0]).concat(c.hint&&c.hint.bad?['x'+c.hint.bad]:[]),at:Date.now(),rep:Date.now()});put('reports',REPS);repUi();const b=$('jRep');b.textContent='記録 ✓';setTimeout(()=>b.textContent='報告',1500);pushReports()};
+$('jRep').onclick=()=>{if(!jc)return;const c=jc;REPS.push({id:c.u.id,c:jName(c.u),fig:c.ls>=0?c.t.ln[c.ls][0]:'',col:'定石',ti:c.ti,mv:c.seq.map(x=>x[1]+x[0]).concat(c.hint&&c.hint.bad?['x'+c.hint.bad]:[]),at:Date.now(),rep:Date.now()});put('reports',REPS);repUi();const b=$('jRep');b.textContent='記録 ✓';setTimeout(()=>b.textContent='報告',1500);pushReports()};
 function jEndAll(){
   const D=JD[jq.mode];jc=null;jIx=jHis.length;jHold=null;$('jPrev').disabled=!jHis.length;$('jFwd').disabled=true;$('jFwd').classList.remove('hi');$('jRv').classList.add('hide');$('jcv').classList.add('hide');$('jDone').classList.remove('hide');$('jd').classList.add('fin');jSay('');
   $('jDs').innerHTML=[[D.fok+'問','今日の正解'],[D.f-D.fok+'問','今日の不正解'],[jpc(D.fok,D.f),'正答率'],[`${D.mok}/${D.mv}`,'当てた着手'],[D.n?(D.t/D.n).toFixed(1)+'秒':'–','1問の平均'],[fmtT(D.t),'今日の時間']].map(([v,l])=>`<div><b>${esc(v)}</b><span>${l}</span></div>`).join('');
@@ -906,8 +955,8 @@ const jcv=$('jcv'),jx=jcv.getContext('2d');let jG={};
 const jT=(c,k)=>TF[c.ti](k.charCodeAt(0)-97,k.charCodeAt(1)-97);
 function jRegion(){
   const c=jc;if(!c)return;let ks=new Set();
-  if(c.fol)c.fol.forEach(k=>ks.add(k));else{const s=new Set([c.node0]),q=[c.node0],N=c.t.g[c.pl].n;while(q.length)for(const e of N[q.pop()][1])if(e[2]<2){ks.add(e[0]);if(!s.has(e[1])){s.add(e[1]);q.push(e[1])}}c.seq.forEach(x=>ks.add(x[0]))}
-  if(c.u.li>=0&&!c.rev)for(const e of c.t.g[c.pl].n[c.node0][1])ks.add(e[0]);
+  if(c.req){for(const r of c.req)r.m.forEach(k=>ks.add(k));c.path.forEach(k=>ks.add(k))}else{const s=new Set([c.node0]),q=[c.node0],N=c.t.g[c.pl].n;while(q.length)for(const e of N[q.pop()][1])if(e[2]<2){ks.add(e[0]);if(!s.has(e[1])){s.add(e[1]);q.push(e[1])}}c.seq.forEach(x=>ks.add(x[0]))}
+  if(c.u.rq)for(const e of c.t.g[c.pl].n[c.node0][1])ks.add(e[0]);
   // 着手の近くにある石もつなげて入れる
   const near=new Set(ks);for(let g=0;g<2;g++)for(const k of c.st0.keys())if(!near.has(k)&&[...near].some(q=>Math.max(Math.abs(q.charCodeAt(0)-k.charCodeAt(0)),Math.abs(q.charCodeAt(1)-k.charCodeAt(1)))<=(g?2:3)))near.add(k);
   const P2=[...near].map(k=>jT(c,k)),sp=a=>{let lo=Math.min(...a)-1,hi=Math.max(...a)+1;if(lo<=3)lo=0;if(hi>=15)hi=18;while(hi-lo<9){if(lo>0&&(hi>=18||18-hi>lo))lo--;else if(hi<18)hi++;else lo--}return[Math.max(0,lo),Math.min(18,hi)]};
@@ -951,6 +1000,7 @@ function jDraw(){
     if(JC.num){g.fillStyle=k===last?(v==='B'?'#ffb4a8':'#c62a1c'):v==='B'?'#fff':'#111';g.font=`${k===last?800:600} ${Math.round(cell*(n>9?.46:.54))}px -apple-system,system-ui,sans-serif`;g.fillText(String(n),X(p[0]),Y(p[1])+cell*.03)}
     else if(k===last){g.strokeStyle=v==='B'?'#fff':'#111';g.lineWidth=cell*.07;g.beginPath();g.arc(X(p[0]),Y(p[1]),cell*.2,0,7);g.stroke()}}
   if(!last&&c.pre&&c.st.has(c.pre)){const p=jT(c,c.pre);if(inn(p)){const a=X(p[0]),b=Y(p[1]),r=cell*.24;g.strokeStyle=c.st.get(c.pre)==='B'?'#ffb4a8':'#c62a1c';g.lineWidth=cell*.075;g.beginPath();g.moveTo(a,b-r);g.lineTo(a+r*.9,b+r*.62);g.lineTo(a-r*.9,b+r*.62);g.closePath();g.stroke()}}
+  if(!c.fin&&!c.br&&c.req&&jMine(c)&&c.want){const done=c.tr.get(c.node);if(done)for(const k of done)if(!c.st.has(k)&&!c.want.includes(k)){const p=jT(c,k);if(!inn(p))continue;stone(p,c.col,.3);g.fillStyle='#3b2a14';g.font=`700 ${Math.round(cell*.42)}px -apple-system,system-ui,sans-serif`;g.fillText('済',X(p[0]),Y(p[1])+cell*.02)}}
   const q=c.hint;if(q){
     if(q.soft&&!c.st.has(q.soft)){const p=jT(c,q.soft);if(inn(p)){stone(p,c.col,.45);g.strokeStyle='#8a6d1f';g.lineWidth=cell*.08;const r=cell*.27;g.beginPath();g.moveTo(X(p[0]),Y(p[1])-r);g.lineTo(X(p[0])+r,Y(p[1])+r*.8);g.lineTo(X(p[0])-r,Y(p[1])+r*.8);g.closePath();g.stroke()}}
     if(q.bad){const p=jT(c,q.bad);if(inn(p)){stone(p,c.col,.55);const a=X(p[0]),b=Y(p[1]),r=cell*.28;g.strokeStyle='#d2392b';g.lineWidth=cell*.1;g.lineCap='round';g.beginPath();g.moveTo(a-r,b-r);g.lineTo(a+r,b+r);g.moveTo(a+r,b-r);g.lineTo(a-r,b+r);g.stroke()}}
@@ -982,13 +1032,13 @@ function jUp(e,ok){if(!jPt.has(e.pointerId))return;if(jZm&&jPt.size===2)jZ1();jP
 jbw.addEventListener('pointerup',e=>jUp(e,true));jbw.addEventListener('pointercancel',e=>jUp(e,false));
 $('jd').addEventListener('gesturestart',e=>e.preventDefault());
 new ResizeObserver(()=>{if(jc){jLay();jDraw()}}).observe($('jbw'));
-document.addEventListener('visibilitychange',()=>{if(!jq)return;if(document.hidden){jHalt();jSave()}else if(jc&&!jc.fin&&$('jv').classList.contains('hide'))jGo()});
+document.addEventListener('visibilitychange',()=>{if(!jq)return;if(document.hidden){jHalt();jSave()}else if(jc&&!jc.fin&&!jc.br&&$('jv').classList.contains('hide'))jGo()});
 /* ---------- 定石: 解説の画像 ---------- */
 let jvS=null,jvU='';
 const jBkOf=t=>J.books[t.b].id;
 async function jOpen(t,pg){clearTimeout(jFinT);jHalt();jvS={t,i:Math.max(0,t.pg.indexOf(pg))};$('jv').classList.remove('hide');jPage()}
 $('jEx').onclick=()=>{const c=jc;if(!c)return;const l=c.ls>=0?c.t.ln[c.ls]:null;jOpen(c.t,l?l[6]:c.t.pg[0])};
-$('jvX').onclick=()=>{$('jv').classList.add('hide');if(jc&&!jc.fin)jGo()};
+$('jvX').onclick=()=>{$('jv').classList.add('hide');if(jc&&!jc.fin&&!jc.br)jGo()};
 $('jvZ').onclick=()=>{const z=$('jvb').classList.toggle('z');$('jvZ').textContent=z?'縮小':'拡大'};
 $('jvP').onclick=()=>{if(jvS&&jvS.i>0){jvS.i--;jPage()}};$('jvN').onclick=()=>{if(jvS&&jvS.i<jvS.t.pg.length-1){jvS.i++;jPage()}};
 async function jPage(){
@@ -1015,7 +1065,7 @@ $('jImp').onclick=()=>$('impFile').click();
 // ZIPの中に定石データがあれば取り込む。戻り値は問題数(なければ null)
 async function jImport(z){
   let n=null;const E=Object.values(z.files).filter(x=>!x.dir&&!/(^|\/)__MACOSX\//.test(x.name)),d=E.find(x=>/(^|\/)joseki\.json$/i.test(x.name));
-  if(d){const o=JSON.parse(await d.async('string'));n=jLoad(o);if(n)put('joseki',o);else n=null}
+  if(d){const o=JSON.parse(await d.async('string'));n=jLoad(o);if(n){put('joseki',o);jMig()}else n=null}
   for(const x of E){const m=/([^/]+)\.jpk$/i.exec(x.name);if(m){msg(`解説の画像を保存しています… ${m[1]}`);await jStorePages(await x.async('arraybuffer'),m[1]);n=n??0}}
   return n;
 }
@@ -1024,11 +1074,11 @@ async function jSync(api,br,tree,say){
   const x=tree.find(f=>f.path==='joseki/joseki.json');if(!x)return'';
   if(SYNC.jsha===x.sha&&J)return'';say('定石データを取得しています…');
   const q=await fetch(api+'/contents/joseki/joseki.json?ref='+encodeURIComponent(br),{headers:ghH({Accept:'application/vnd.github.raw'}),cache:'no-store'});if(!q.ok)throw new Error('定石データ: HTTP '+q.status);
-  const o=await q.json(),n=jLoad(o);if(!n)throw new Error('定石データの形式が正しくありません');put('joseki',o);SYNC.jsha=x.sha;put('sync',SYNC);if(CFG.tab==='j'&&!jq)jHomeR();return`・定石${n}問`;
+  const o=await q.json(),n=jLoad(o);if(!n)throw new Error('定石データの形式が正しくありません');put('joseki',o);jMig();SYNC.jsha=x.sha;put('sync',SYNC);if(CFG.tab==='j'&&!jq)jHomeR();return`・定石${n}問`;
 }
 async function jBoot(){
   const[o,p,c,d,h,s]=await Promise.all(['joseki','jprog','jcfg','jday','jhist','jsess'].map(get));
-  JP=p||{};if(c)JC={...JC,...c};if(d)JD=d;if(h)JH={f:{},r:{},...h};if(s&&s.day===today()){JS.f=s.f||null;JS.r=s.r||null}jEnsure();if(o)jLoad(o);jTab(CFG.tab==='j'?'j':'t');
+  JP=p||{};if(c)JC={...JC,...c};if(d)JD=d;if(h)JH={f:{},r:{},...h};if(s&&s.day===today()){JS.f=s.f||null;JS.r=s.r||null}jEnsure();if(o){jLoad(o);jMig()}jTab(CFG.tab==='j'?'j':'t');
 }
 /* ---------- boot ---------- */
 (async()=>{
