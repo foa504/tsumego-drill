@@ -151,6 +151,7 @@ textarea{width:100%;min-height:90px;font-size:13px;border-radius:10px;border:1px
     <div class="stats" id="jStats"></div>
     <details class="tl"><summary>型の一覧と進み具合（1つだけ解くこともできます）</summary><div class="decks" id="jTypes"></div></details>
     <h2>定石の設定</h2>
+    <p class="note">盤は2本指で広げる・つまむと拡大・縮小、そのまま動かすと移動できます。</p>
     <div class="set">
       <label for="jcCrit">正解の基準<small>自分の着手のうち、1回で当てた割合</small></label>
       <select id="jcCrit"><option value="70">7割以上</option><option value="80">8割以上</option><option value="90">9割以上</option><option value="100">ノーミスだけ</option></select>
@@ -885,7 +886,7 @@ function jShow(){ // 画面の文字とボタン
   $('jRv').classList.toggle('hide',!c.rev);
   $('jPrev').disabled=c.rev?jIx<=0:!jHis.length;$('jFwd').disabled=!c.rev;$('jFwd').textContent=c.rev&&jIx<jHis.length-1?'1つ先の定石 ▶':'元の問題へ ▶';$('jFwd').classList.toggle('hi',c.rev);
   $('jSkip').textContent=c.fin?'もう一度打つ':'わからない';$('jEnd').textContent=c.fin&&!c.rev?'次へ':'中断';$('jEnd').classList.toggle('hi',!!(c.fin&&!c.rev));
-  $('jFull').textContent=JC.full?'拡大':'全体';jDraw();
+  if(c.seq.length)jReveal([c.seq[c.seq.length-1][0]]);jDraw();
 }
 $('jPrev').onclick=()=>{const c=jc;if(!c&&!jHis.length)return;clearTimeout(jFinT);if(c&&!c.rev){jHalt();jHold=c;jIx=jHis.length}if(jIx<=0)return;jIx--;const r=jHis[jIx];$('jDone').classList.add('hide');$('jcv').classList.remove('hide');$('jd').classList.remove('fin');jc=jNew(r.u,r);jSay('');jRegion();jStep()};
 $('jFwd').onclick=()=>{if(!jc||!jc.rev)return;if(jIx<jHis.length-1){jIx++;const r=jHis[jIx];jc=jNew(r.u,r);jSay('');jRegion();jStep();return}
@@ -893,7 +894,7 @@ $('jFwd').onclick=()=>{if(!jc||!jc.rev)return;if(jIx<jHis.length-1){jIx++;const 
 $('jEnd').onclick=()=>{if(jc&&jc.fin&&!jc.rev){jNext();return}jClose()};
 function jClose(){clearTimeout(jFinT);if(jq){jSave();JS[jq.mode]=jSnap()}jq=null;jc=null;jHold=null;$('jd').classList.add('hide');$('home').classList.remove('hide');jHomeR()}
 $('jHome').onclick=jClose;
-$('jFull').onclick=()=>{JC.full=JC.full?0:1;jSoon();if(jc){jRegion();jShow()}};
+$('jFull').onclick=()=>{if(!jc)return;JC.full=jG.cell<=jMinC()*1.03?0:1;jSoon();jG.mode=JC.full?'w':'r';jLay();jDraw()};
 $('jRep').onclick=()=>{if(!jc)return;const c=jc;REPS.push({id:c.u.id,c:jName(c.u),col:'定石',ti:c.ti,mv:c.seq.map(x=>x[1]+x[0]).concat(c.hint&&c.hint.bad?['x'+c.hint.bad]:[]),at:Date.now(),rep:Date.now()});put('reports',REPS);repUi();const b=$('jRep');b.textContent='記録 ✓';setTimeout(()=>b.textContent='報告',1500);pushReports()};
 function jEndAll(){
   const D=JD[jq.mode];jc=null;jIx=jHis.length;jHold=null;$('jPrev').disabled=!jHis.length;$('jFwd').disabled=true;$('jFwd').classList.remove('hi');$('jRv').classList.add('hide');$('jcv').classList.add('hide');$('jDone').classList.remove('hide');$('jd').classList.add('fin');jSay('');
@@ -909,23 +910,40 @@ function jRegion(){
   if(c.u.li>=0&&!c.rev)for(const e of c.t.g[c.pl].n[c.node0][1])ks.add(e[0]);
   // 着手の近くにある石もつなげて入れる
   const near=new Set(ks);for(let g=0;g<2;g++)for(const k of c.st0.keys())if(!near.has(k)&&[...near].some(q=>Math.max(Math.abs(q.charCodeAt(0)-k.charCodeAt(0)),Math.abs(q.charCodeAt(1)-k.charCodeAt(1)))<=(g?2:3)))near.add(k);
-  const P2=[...near].map(k=>jT(c,k)),sp=a=>{if(JC.full)return[0,18];let lo=Math.min(...a)-1,hi=Math.max(...a)+1;if(lo<=3)lo=0;if(hi>=15)hi=18;while(hi-lo<9){if(lo>0&&(hi>=18||18-hi>lo))lo--;else if(hi<18)hi++;else lo--}return[Math.max(0,lo),Math.min(18,hi)]};
-  const[lx,hx]=sp(P2.map(p=>p[0])),[ly,hy]=sp(P2.map(p=>p[1]));jG={lx,hx,ly,hy};jLay();
+  const P2=[...near].map(k=>jT(c,k)),sp=a=>{let lo=Math.min(...a)-1,hi=Math.max(...a)+1;if(lo<=3)lo=0;if(hi>=15)hi=18;while(hi-lo<9){if(lo>0&&(hi>=18||18-hi>lo))lo--;else if(hi<18)hi++;else lo--}return[Math.max(0,lo),Math.min(18,hi)]};
+  const[lx,hx]=sp(P2.map(p=>p[0])),[ly,hy]=sp(P2.map(p=>p[1]));jG={r:[lx,hx,ly,hy],mode:JC.full?'w':'r'};jLay();
 }
-function jLay(){
-  if(!jc||jG.lx==null)return;const{lx,hx,ly,hy}=jG,b=$('jbw'),W=b.clientWidth-12,H=b.clientHeight-8,pad=.62,LB=.8,aL=lx===0||hx!==18,aT=ly===0||hy!==18;
-  const cell=Math.min(W/(hx-lx+2*pad+LB),H/(hy-ly+2*pad+LB)),dpr=devicePixelRatio||1,bw=(hx-lx+2*pad)*cell,bh=(hy-ly+2*pad)*cell,w=bw+LB*cell,h=bh+LB*cell;
-  jcv.style.width=w+'px';jcv.style.height=h+'px';jcv.width=Math.round(w*dpr);jcv.height=Math.round(h*dpr);Object.assign(jG,{cell,pad,dpr,w,h,ox:aL?LB*cell:0,oy:aT?LB*cell:0,bw,bh,aL,aT,LB});
+// 見えている範囲: mode r=問題のまわり / w=盤全体 / m=2本指で動かした位置(cell と中心 cx,cy)
+const JPAD=.62,JN=18+2*JPAD,jLb=c=>Math.min(24,Math.max(13,c*.8)); // jLb: 座標を書く帯の幅(px)
+const jFitC=(n,S)=>{const c=S/(n+.8);return c*.8<13?(S-13)/n:c*.8>24?(S-24)/n:c}; // n目分を S px に収める1目の大きさ
+const jBox=()=>{const b=$('jbw');return{W:b.clientWidth-12,H:b.clientHeight-8,bw:b.clientWidth,bh:b.clientHeight}};
+const jMinC=()=>{const{W,H}=jBox();return jFitC(JN,Math.min(W,H))};
+function jLay(at){ // at: {bx,by,px,py} 盤の座標(bx,by)を、枠の中の(px,py)に置く
+  if(!jc||!jG.r)return;const[rl,rh,rt,rb]=jG.r,{W,H,bw:CW,bh:CH}=jBox();if(W<40||H<40)return;
+  const mn=jMinC(),mx=Math.max(mn,Math.min(W,H)/6),rc=Math.max(mn,Math.min(jFitC(rh-rl+2*JPAD,W),jFitC(rb-rt+2*JPAD,H)));
+  let cell=jG.mode==='w'?mn:jG.mode==='r'?rc:Math.min(mx,Math.max(mn,jG.cell)),cx=jG.mode==='r'?(rl+rh)/2:jG.mode==='w'?9:jG.cx,cy=jG.mode==='r'?(rt+rb)/2:jG.mode==='w'?9:jG.cy;
+  const lb=jLb(cell),aL=rl===0||rh!==18,aT=rt===0||rb!==18,bw=Math.min(W-lb,JN*cell),bh=Math.min(H-lb,JN*cell),w=bw+lb,h=bh+lb,ox=aL?lb:0,oy=aT?lb:0,nx=bw/cell-2*JPAD,ny=bh/cell-2*JPAD;
+  const lim=(v,n)=>Math.max(0,Math.min(18-n,v));
+  const lx=lim(at?at.bx+JPAD-(at.px-(CW-w)/2-ox)/cell:cx-nx/2,nx),ly=lim(at?at.by+JPAD-(at.py-(CH-h)/2-oy)/cell:cy-ny/2,ny),dpr=devicePixelRatio||1,pw=Math.round(w*dpr),ph=Math.round(h*dpr);
+  if(jcv.width!==pw||jcv.height!==ph){jcv.width=pw;jcv.height=ph;jcv.style.width=w+'px';jcv.style.height=h+'px'}
+  Object.assign(jG,{cell,rc,pad:JPAD,dpr,w,h,ox,oy,bw,bh,aL,aT,lb,lx,ly,hx:lx+nx,hy:ly+ny,cx:lx+nx/2,cy:ly+ny/2});
+  const wh=cell<=mn*1.03,f=$('jFull');f.textContent=wh?'拡大':'全体';f.disabled=wh&&rc<=mn*1.03;
+}
+// 見えていない所に石や印が出たら、見える位置まで盤を動かす
+function jReveal(ks){
+  const c=jc;if(!c||!jG.cell)return;for(const k of ks){if(!k)continue;const[x,y]=jT(c,k),m=.3,to=(v,lo,hi)=>v<lo-m?v-1-lo:v>hi+m?v+1-hi:0,dx=to(x,jG.lx,jG.hx),dy=to(y,jG.ly,jG.hy);if(dx||dy){jG.mode='m';jG.cx+=dx;jG.cy+=dy;jLay()}}
 }
 function jDraw(){
-  const c=jc;if(!c||!jG.cell)return;const{lx,hx,ly,hy,cell,pad,dpr,w,h,ox,oy,bw,bh,aL,aT,LB}=jG,g=jx,X=x=>ox+(x-lx+pad)*cell,Y=y=>oy+(y-ly+pad)*cell;
+  const c=jc;if(!c||!jG.cell)return;if(c.hint)jReveal([...(c.hint.good||[]).slice(0,1),c.hint.good?null:c.hint.bad]);
+  const{lx,hx,ly,hy,cell,pad,dpr,w,h,ox,oy,bw,bh,aL,aT,lb}=jG,g=jx,X=x=>ox+(x-lx+pad)*cell,Y=y=>oy+(y-ly+pad)*cell;
   g.setTransform(dpr,0,0,dpr,0,0);g.fillStyle='#c79e5b';g.fillRect(0,0,w,h);g.fillStyle='#d9b06a';g.fillRect(ox,oy,bw,bh);
+  g.fillStyle='#3b2a14';g.font=`600 ${Math.round(Math.max(8,Math.min(14,cell*.4)))}px -apple-system,system-ui,sans-serif`;g.textAlign='center';g.textBaseline='middle';
+  for(let i=0;i<19;i++){if(i>lx-.4&&i<hx+.4)g.fillText(String(aL?i+1:19-i),X(i),aT?oy/2:oy+bh+lb/2);if(i>ly-.4&&i<hy+.4)g.fillText(String(aT?i+1:19-i),aL?ox/2:ox+bw+lb/2,Y(i))}
+  g.save();g.beginPath();g.rect(ox,oy,bw,bh);g.clip();
   g.strokeStyle='#3b2a14';g.lineWidth=Math.max(1,cell*.035);g.beginPath();
-  for(let x=lx;x<=hx;x++){g.moveTo(X(x),ly>0?oy:Y(ly));g.lineTo(X(x),hy<18?oy+bh:Y(hy))}for(let y=ly;y<=hy;y++){g.moveTo(lx>0?ox:X(lx),Y(y));g.lineTo(hx<18?ox+bw:X(hx),Y(y))}g.stroke();
-  g.fillStyle='#3b2a14';g.font=`600 ${Math.round(cell*.38)}px -apple-system,system-ui,sans-serif`;g.textAlign='center';g.textBaseline='middle';
-  for(let x=lx;x<=hx;x++)g.fillText(String(aL?x+1:19-x),X(x),aT?oy/2:oy+bh+LB*cell/2);for(let y=ly;y<=hy;y++)g.fillText(String(aT?y+1:19-y),aL?ox/2:ox+bw+LB*cell/2,Y(y));
-  for(const a of[3,9,15])for(const b of[3,9,15])if(a>=lx&&a<=hx&&b>=ly&&b<=hy){g.beginPath();g.arc(X(a),Y(b),cell*.1,0,7);g.fill()}
-  const inn=([x,y])=>x>=lx&&x<=hx&&y>=ly&&y<=hy;
+  for(let i=0;i<19;i++){g.moveTo(X(i),Y(0));g.lineTo(X(i),Y(18));g.moveTo(X(0),Y(i));g.lineTo(X(18),Y(i))}g.stroke();
+  for(const a of[3,9,15])for(const b of[3,9,15]){g.beginPath();g.arc(X(a),Y(b),cell*.1,0,7);g.fill()}
+  const inn=([x,y])=>x>lx-1.2&&x<hx+1.2&&y>ly-1.2&&y<hy+1.2;
   const stone=([x,y],col,al=1)=>{const px=X(x),py=Y(y),r=cell*.47;g.globalAlpha=al;const gr=g.createRadialGradient(px-r*.35,py-r*.35,r*.1,px,py,r);if(col==='B'){gr.addColorStop(0,'#555');gr.addColorStop(1,'#0b0b0b')}else{gr.addColorStop(0,'#fff');gr.addColorStop(1,'#d6d0c4')}g.fillStyle=gr;g.beginPath();g.arc(px,py,r,0,7);g.fill();if(col==='W'){g.strokeStyle='#0004';g.lineWidth=1;g.stroke()}g.globalAlpha=1};
   for(const[k,v]of c.st){const p=jT(c,k);if(inn(p))stone(p,v)}
   const no=new Map();c.seq.forEach((s,i)=>no.set(s[0],[i+1,s[1]]));const last=c.seq.length?c.seq[c.seq.length-1][0]:null;
@@ -938,12 +956,31 @@ function jDraw(){
     if(q.bad){const p=jT(c,q.bad);if(inn(p)){stone(p,c.col,.55);const a=X(p[0]),b=Y(p[1]),r=cell*.28;g.strokeStyle='#d2392b';g.lineWidth=cell*.1;g.lineCap='round';g.beginPath();g.moveTo(a-r,b-r);g.lineTo(a+r,b+r);g.moveTo(a+r,b-r);g.lineTo(a-r,b+r);g.stroke()}}
     for(const k of q.good||[]){const p=jT(c,k);if(c.st.has(k))continue;stone(p,c.col,.75);g.strokeStyle='#2f9d5f';g.lineWidth=cell*.12;g.beginPath();g.arc(X(p[0]),Y(p[1]),cell*.32,0,7);g.stroke()}
   }
+  g.restore();
 }
-jcv.addEventListener('pointerdown',e=>{
-  e.preventDefault();if(!jc)return;const r=jcv.getBoundingClientRect(),x=Math.round((e.clientX-r.left-jG.ox)/jG.cell-jG.pad+jG.lx),y=Math.round((e.clientY-r.top-jG.oy)/jG.cell-jG.pad+jG.ly);
-  if(jc.fin){jTap('');return}if(x<jG.lx||x>jG.hx||y<jG.ly||y>jG.hy)return;
+// 1本指は離したときに着手、2本指は拡大・縮小と移動
+const jPt=new Map();let jDown=null,jZm=null,jRaf=0;
+function jHit(cx,cy){
+  if(jc.fin){jTap('');return}const r=jcv.getBoundingClientRect(),px=cx-r.left,py=cy-r.top,G=jG;if(px<G.ox||py<G.oy||px>G.ox+G.bw||py>G.oy+G.bh)return;
+  const x=Math.round((px-G.ox)/G.cell-G.pad+G.lx),y=Math.round((py-G.oy)/G.cell-G.pad+G.ly);if(x<0||y<0||x>18||y>18)return;
   for(let a=0;a<19;a++)for(let b=0;b<19;b++){const[p,q]=TF[jc.ti](a,b);if(p===x&&q===y){jTap(String.fromCharCode(97+a,97+b));return}}
+}
+const jTwo=()=>{const[a,b]=[...jPt.values()],r=$('jbw').getBoundingClientRect();return{d:Math.max(24,Math.hypot(a.x-b.x,a.y-b.y)),px:(a.x+b.x)/2-r.left,py:(a.y+b.y)/2-r.top}};
+function jZ0(){const t=jTwo(),G=jG,{bw,bh}=jBox();jZm={d:t.d,cell:G.cell,bx:(t.px-(bw-G.w)/2-G.ox)/G.cell-G.pad+G.lx,by:(t.py-(bh-G.h)/2-G.oy)/G.cell-G.pad+G.ly}}
+function jZ1(){jRaf=0;if(!jZm||jPt.size<2||!jc)return;const t=jTwo();jG.mode='m';jG.cell=jZm.cell*t.d/jZm.d;jLay({bx:jZm.bx,by:jZm.by,px:t.px,py:t.py});jDraw()}
+function jZend(){if(!jZm)return;if(jRaf){cancelAnimationFrame(jRaf);jRaf=0}jZm=null;if(!jc)return;const wh=jG.cell<=jMinC()*1.05;if(wh)jG.mode='w';JC.full=wh?1:0;jLay();jDraw();jSoon()}
+const jbw=$('jbw');
+jbw.addEventListener('pointerdown',e=>{
+  if(!jc||(e.pointerType==='mouse'&&e.button))return;e.preventDefault();if(e.isPrimary)jPt.clear();jPt.set(e.pointerId,{x:e.clientX,y:e.clientY});try{jbw.setPointerCapture(e.pointerId)}catch{}
+  if(jPt.size===1)jDown={id:e.pointerId,x:e.clientX,y:e.clientY};else{jDown=null;clearTimeout(jFinT);if(jPt.size===2)jZ0()}
 },{passive:false});
+jbw.addEventListener('pointermove',e=>{
+  const p=jPt.get(e.pointerId);if(!p)return;p.x=e.clientX;p.y=e.clientY;if(jDown&&Math.hypot(p.x-jDown.x,p.y-jDown.y)>16)jDown=null;
+  if(jZm&&!jRaf)jRaf=requestAnimationFrame(jZ1);
+});
+function jUp(e,ok){if(!jPt.has(e.pointerId))return;if(jZm&&jPt.size===2)jZ1();jPt.delete(e.pointerId);const d=jDown;jDown=null;if(jPt.size<2)jZend();else jZ0();if(ok&&d&&d.id===e.pointerId&&!jPt.size&&jc)jHit(d.x,d.y)}
+jbw.addEventListener('pointerup',e=>jUp(e,true));jbw.addEventListener('pointercancel',e=>jUp(e,false));
+$('jd').addEventListener('gesturestart',e=>e.preventDefault());
 new ResizeObserver(()=>{if(jc){jLay();jDraw()}}).observe($('jbw'));
 document.addEventListener('visibilitychange',()=>{if(!jq)return;if(document.hidden){jHalt();jSave()}else if(jc&&!jc.fin&&$('jv').classList.contains('hide'))jGo()});
 /* ---------- 定石: 解説の画像 ---------- */
