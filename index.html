@@ -91,6 +91,7 @@ textarea{width:100%;min-height:90px;font-size:13px;border-radius:10px;border:1px
 #jvb p{padding:40px 20px;text-align:center;color:var(--mute)}
 #jd.fin .turn,#jd.fin .foot:last-of-type{visibility:hidden}
 #jd .turn .st{border-color:var(--mute)}
+.set select{width:100%;max-width:10em}
 </style>
 <section id="home">
   <h1>詰碁・手筋・定石ドリル</h1>
@@ -121,9 +122,9 @@ textarea{width:100%;min-height:90px;font-size:13px;border-radius:10px;border:1px
 
   <h2>詰碁・手筋の設定</h2>
   <div class="set">
-    <label for="cTarget">目標タイム<small>これ以内の正解で復習間隔が延びます</small></label>
+    <label for="cTarget">目標タイム<small>これ以内の正解で復習間隔が延びます。自分が2回打つ問題の秒数で、手数に比例して増減します</small></label>
     <select id="cTarget"><option value="1.8">1.8秒</option><option value="3.6">3.6秒</option><option value="5">5秒</option><option value="10">10秒</option></select>
-    <label for="cLimit">制限時間<small>超えたら不正解扱い</small></label>
+    <label for="cLimit">制限時間<small>超えたら不正解扱い。同じく手数に比例します</small></label>
     <select id="cLimit"><option value="0">なし</option><option value="3.6">3.6秒</option><option value="5">5秒</option><option value="7.2">7.2秒</option><option value="10">10秒</option></select>
     <label for="cWrong">不正解時の正解表示<small>表示中に盤をタップすると即次へ</small></label>
     <select id="cWrong"><option value="400">0.4秒</option><option value="700">0.7秒</option><option value="1200">1.2秒</option><option value="0">タップするまで</option></select>
@@ -132,7 +133,7 @@ textarea{width:100%;min-height:90px;font-size:13px;border-radius:10px;border:1px
     <label for="cSwap">白黒をランダムに反転</label>
     <select id="cSwap"><option value="0">しない</option><option value="1">する</option></select>
     <label for="cNew">新しい問題の出し方</label>
-    <select id="cNew"><option value="1">全問題集をまたいでシャッフル</option><option value="0">問題集の順番</option></select>
+    <select id="cNew"><option value="1">シャッフル</option><option value="0">問題集の順番</option></select>
   </div>
 
   </div>
@@ -533,7 +534,11 @@ function pick(){
 }
 const elapsed=()=>Q.act+(document.hidden?0:performance.now()-Q.seg);
 function saveSess(){if(!Q)return;put('sess',{day:today(),all:Q.all,fresh:Q.fresh,re:Q.re,n:Q.n,ok:Q.ok,f:Q.f,fok:Q.fok,act:elapsed(),pend:cur&&!lock&&cur.st?cur.p.id:Q.pend||null})}
-function grade(ok,dt){
+// 自分の着手が2回(相手も入れて3手)の問題を1として、手数に比例させた倍率。打った回数＋いまの局面から正解までに残る回数(長いほう)で数える
+const depN=ns=>{let m=0;for(const n of ns)if(n[1]&&n[0][0]===cur.p.P){let r=0;for(const w of n[2])if(w[1])r=Math.max(r,depN(w[2]));m=Math.max(m,1+r)}return m};
+const myMv=()=>cur.mv.filter(m=>m[0]===cur.p.P).length;
+const mvK=()=>{if(cur.kk!==cur.kids){cur.kk=cur.kids;cur.k=Math.max(1,myMv()+depN(cur.kids))/2}return cur.k};
+function grade(ok,dt,k=mvK()){
   ensureDay();
   const id=cur.p.id;DAY.base=DAY.base||{};if(!(id in DAY.base))DAY.base[id]=PROG[id]?{...PROG[id]}:null; // 今日の最初の記録(「今日の進捗を0に戻す」用)
   const r=PROG[id]||(PROG[id]={b:0,d:0,n:0,w:0}),retry=!!DAY.wr[id];
@@ -541,7 +546,7 @@ function grade(ok,dt){
   {const k=deckKey(cur.p);DAY.dk=DAY.dk||{};for(const o of[DAY.dk[k]||(DAY.dk[k]={n:0,ok:0,f:0,fok:0,t:0}),HIST[k]||(HIST[k]={n:0,ok:0,f:0,fok:0,t:0})]){o.n++;o.t+=dt;if(ok)o.ok++;if(!retry){o.f++;if(ok)o.fok++}}}
   if(ok){DAY.st=(DAY.st||0)+1;DAY.best=Math.max(DAY.best||0,DAY.st)}else DAY.st=0;
   if(!retry){Q.f=(Q.f||0)+1;DAY.f++;if(ok){Q.fok=(Q.fok||0)+1;DAY.fok++}}
-  if(ok){Q.ok++;DAY.ok++;r.b=retry?0:dt<=CFG.target?Math.min(Math.max(r.b,0)+1,7):Math.max(r.b,1)}
+  if(ok){Q.ok++;DAY.ok++;r.b=retry?0:dt<=CFG.target*k?Math.min(Math.max(r.b,0)+1,7):Math.max(r.b,1)}
   else{r.w++;r.b=0;DAY.wr[id]=(DAY.wr[id]||0)+1;if(DAY.wr[id]<=2){Q.re.push({id,at:Q.n+5,path:cur.path.slice()});Q.re.sort((a,b)=>a.at-b.at)}}
   r.d=dayStart()+INT[r.b]*864e5;
   if(Q.n%50===0)refreshDue();
@@ -664,12 +669,12 @@ cv.addEventListener('pointerdown',e=>{
   const x=Math.round((e.clientX-r.left-G.ox)/G.cell-G.pad+G.lx),y=Math.round((e.clientY-r.top-G.oy)/G.cell-G.pad+G.ly);
   if(x<G.lx||x>G.hx||y<G.ly||y>G.hy||cur.st.has(x+','+y))return;
   const nd=cur.kids.find(n=>n[0][0]===cur.p.P&&cur.key(n[0].slice(1))===x+','+y);
-  const dt=(performance.now()-cur.t0)/1000;
+  const dt=(performance.now()-cur.t0)/1000,k=mvK();
   if(!nd||!nd[1]){cur.mv.push('x'+x+','+y);grade(false,dt);fail([x,y]);return}
   cur.mv.push(nd[0]);play(x+','+y,cur.col);cur.last=null;
   const rep=nd[2].filter(n=>n[1]);
   if(rep.length){const f=cur.force&&cur.force[cur.path.length],r=(f&&rep.find(n=>n[0]===f))||rep[Math.random()*rep.length|0];cur.path.push(r[0]);cur.mv.push(r[0]);const rk=cur.key(r[0].slice(1));play(rk,cur.cc(r[0][0]));cur.last=rk;cur.kids=r[2]}else cur.kids=[];
-  if(!cur.kids.some(n=>n[1]&&n[0][0]===cur.p.P)){grade(true,dt);next();cv.animate([{boxShadow:'0 0 0 6px #2f7d4f'},{boxShadow:'0 0 0 6px #2f7d4f',offset:.75},{boxShadow:'0 0 0 6px #2f7d4f00'}],{duration:300})}
+  if(!cur.kids.some(n=>n[1]&&n[0][0]===cur.p.P)){grade(true,dt,k);next();cv.animate([{boxShadow:'0 0 0 6px #2f7d4f'},{boxShadow:'0 0 0 6px #2f7d4f',offset:.75},{boxShadow:'0 0 0 6px #2f7d4f00'}],{duration:300})}
   else draw();
 },{passive:false});
 $('doneHome').onclick=()=>$('endBtn').click();
@@ -677,9 +682,9 @@ $('skipBtn').onclick=()=>{if(!cur)return;if(lock){next();return}grade(false,(per
 $('endBtn').onclick=()=>{clearTimeout(wrongT);cancelAnimationFrame(raf);saveAll();SESS=JSON.parse(JSON.stringify({day:today(),all:Q.all,fresh:Q.fresh,re:Q.re,rc:Q.rc,n:Q.n,ok:Q.ok,f:Q.f,fok:Q.fok,act:elapsed(),pend:!lock&&cur?cur.p.id:null}));Q=null;cur=null;cancelAnimationFrame(fxRaf);$('drill').classList.remove('fin');$('drill').classList.add('hide');$('home').classList.remove('hide');renderHome()};
 let raf=0;
 function tick(){raf=requestAnimationFrame(tick);if(!cur||!Q)return;
-  const dt=(performance.now()-cur.t0)/1000,lim=CFG.limit||CFG.target*2;
-  const b=$('tb');b.style.width=Math.min(100,dt/lim*100)+'%';b.style.background=dt<=CFG.target?'var(--ink)':'var(--red)';
-  if(!lock&&CFG.limit&&dt>CFG.limit){grade(false,dt);fail(null)}
+  const dt=(performance.now()-cur.t0)/1000,k=mvK(),lim=(CFG.limit||CFG.target*2)*k;
+  const b=$('tb');b.style.width=Math.min(100,dt/lim*100)+'%';b.style.background=dt<=CFG.target*k?'var(--ink)':'var(--red)';
+  if(!lock&&CFG.limit&&dt>CFG.limit*k){grade(false,dt);fail(null)}
   if(Q.n&&(Q.n%5===0))hud();
 }
 $('startBtn').onclick=()=>{startSession(true);if(Q){cancelAnimationFrame(raf);tick()}};
