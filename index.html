@@ -876,10 +876,10 @@ function jFork(){
   jSay(c.br.msg,true);jShow();jRvGo(c);
 }
 // 振り返り: 最初の形に戻して、いま打った手順を1秒で完成形まで並べる(rvp=再生中, rv=再生中の盤)。途中のタップで完成形まで飛ばす
-const RV_WAIT=350,RV_MS=1000;
-function jRvGo(c,then){
-  const S=c.seq,t0=performance.now()+RV_WAIT;if(!S.length){then&&then();return}c.rvp=1;c.rvt=then||null;
-  const f=()=>{if(jc!==c||!c.rvp)return;const t=performance.now()-t0;
+const RV_WAIT=350,RV_MS=1000;let jRvN=0;
+function jRvGo(c,then,wait=RV_WAIT){
+  const S=c.seq,t0=performance.now()+wait;if(!S.length){then&&then();return}const id=c.rvp=++jRvN;c.rv=null;c.rvt=then||null;
+  const f=()=>{if(jc!==c||c.rvp!==id)return;const t=performance.now()-t0;
     if(t>=0){const n=Math.min(S.length,Math.floor(t/RV_MS*S.length));if(n>=S.length){jRvEnd(c);return}
       if(!c.rv||c.rv.n!==n){c.rv=c.rv||{st:new Map(c.st0),n:0};while(c.rv.n<n){const[k,v]=S[c.rv.n++];jPlay(c.rv.st,k,v)}jDraw()}}
     requestAnimationFrame(f)};
@@ -917,9 +917,9 @@ function jTap(k){
   else t='本に出てこない手です。';
   c.cur=1;c.hint={bad:k,good:[c.pick||c.want[0]]};jSay(`<b class="ng">✕</b> ${t}印の所が本の手です。`,true,ln);jDraw();
 }
-$('jSkip').onclick=()=>{const c=jc;if(!c||c.br)return;if(c.fin){jReplay(c);return}if(c.hint&&c.hint.good)return;c.cur=1;c.hint={good:[c.pick||c.want[0]]};jSay('印の所が本の手です。タップすると先へ進みます。',true);jDraw()};
+$('jSkip').onclick=()=>{const c=jc;if(!c)return;if(c.fin||c.br){clearTimeout(jFinT);jRvGo(c,null,0);return}if(c.hint&&c.hint.good)return;c.cur=1;c.hint={good:[c.pick||c.want[0]]};jSay('印の所が本の手です。タップすると先へ進みます。',true);jDraw()};
 let jPg=-1;
-function jSay(h,raw,ln=-1){jPg=ln;const l=ln>=0&&jc?jc.t.ln[ln]:null;$('jMsg').innerHTML=`<span>${raw?h:esc(h)}</span>`+(l?'<button id="jSee">この図を見る</button>':'');if(l)$('jSee').onclick=()=>jOpen(jc.t,l[6])}
+function jSay(h,raw,ln=-1){jPg=ln;const l=ln>=0&&jc?jc.t.ln[ln]:null,ag=!l&&h&&jc&&jc.fin;$('jMsg').innerHTML=`<span>${raw?h:esc(h)}</span>`+(l?'<button id="jSee">この図を見る</button>':ag?'<button id="jAgain">もう一度打つ</button>':'');if(l)$('jSee').onclick=()=>jOpen(jc.t,l[6]);if(ag)$('jAgain').onclick=()=>{if(jc&&jc.fin)jReplay(jc)}}
 function jReplay(c){clearTimeout(jFinT);const r=jRec(c);if(!c.rev){jHold=c;jIx=jHis.length}jc=jNew(c.u,r);jSay('');jRegion();jStep()}
 function jFinish(){
   const c=jc;c.fin=1;c.want=null;c.hint=null;const good=c.mv-c.miss,rt=c.mv?good/c.mv*100:100,ok=c.mv?(JC.crit>=100?!c.miss:rt>=JC.crit):true;
@@ -951,7 +951,7 @@ function jShow(){ // 画面の文字とボタン
   $('jC').textContent=`${N>1?`分岐 ${Math.max(1,Math.min(N,dn+(c.fin||c.br?0:1)))}/${N}　`:''}${jName(c.u)}　${c.t.nm}`;
   $('jRv').classList.toggle('hide',!c.rev);
   $('jPrev').disabled=c.rev?jIx<=0:!jHis.length;$('jFwd').disabled=!c.rev;$('jFwd').textContent=c.rev&&jIx<jHis.length-1?'1つ先の定石 ▶':'元の問題へ ▶';$('jFwd').classList.toggle('hi',c.rev);
-  $('jSkip').textContent=c.fin?'もう一度打つ':'わからない';$('jSkip').disabled=!!c.br;$('jEnd').textContent=c.br?'次の分岐へ':c.fin&&!c.rev?'次へ':'中断';$('jEnd').classList.toggle('hi',!!(c.br||(c.fin&&!c.rev)));
+  $('jSkip').textContent=c.fin||c.br?'もう一度見る':'わからない';$('jEnd').textContent=c.br?'次の分岐へ':c.fin&&!c.rev?'次へ':'中断';$('jEnd').classList.toggle('hi',!!(c.br||(c.fin&&!c.rev)));
   if(c.seq.length)jReveal([c.seq[c.seq.length-1][0]]);jDraw();
 }
 $('jPrev').onclick=()=>{const c=jc;if(!c&&!jHis.length)return;clearTimeout(jFinT);if(c&&!c.rev){jHalt();jHold=c;jIx=jHis.length}if(jIx<=0)return;jIx--;const r=jHis[jIx];$('jDone').classList.add('hide');$('jcv').classList.remove('hide');$('jd').classList.remove('fin');jc=jNew(r.u,r);jSay('');jRegion();jStep()};
