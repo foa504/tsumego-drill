@@ -164,7 +164,7 @@ textarea{width:100%;min-height:90px;font-size:13px;border-radius:10px;border:1px
       <select id="jcRot"><option value="0">本と同じ</option><option value="1">ランダム</option></select>
       <label for="jcNum">石に手順の番号を表示</label>
       <select id="jcNum"><option value="1">する</option><option value="0">しない</option></select>
-      <label for="jcFin">打ち終わったあと<small>分岐の間も同じ。盤をタップするとすぐ進みます</small></label>
+      <label for="jcFin">1問終わったあと<small>分岐の間は、いつもタップで進みます</small></label>
       <select id="jcFin"><option value="1">すぐ次へ</option><option value="1500">1.5秒見せて次へ</option><option value="3000">3秒見せて次へ</option><option value="0">タップするまで待つ</option></select>
     </div>
     <div class="row" style="margin:12px 0 0"><button id="jPre">解説の画像をまとめて保存</button><button id="jReset">今日の定石の進捗を0に戻す</button></div>
@@ -706,7 +706,7 @@ document.addEventListener('visibilitychange',()=>{const t=performance.now();if(d
    データ(joseki.json)の形: types[i] = {id,b:本の番号,no,nm,ch,tag[],p:自分の色,pg[]:解説ページ,bs[][黒石,白石],ln[][図番号,題,種別G/J/B/N,色,土台,手順,ページ,出題するか,始点の節],g{色:{n:[節],r:[[始点の節,土台]]}}}
    節 = [0自分の番/1相手の番, [[手, 次の節, 0良い手/1ふつうの定石/2悪い手/3参考, 線の番号, 重み]…]] */
 let J=null,JT=new Map(),JU={f:[],r:[]},JP={},JH={f:{},r:{}},JD=null,JS={f:null,r:null};
-let JC={mode:'f',bk:[],tg:[],crit:80,side:0,shuf:0,rot:0,num:1,fin:1500,full:0,v:0};
+let JC={mode:'f',bk:[],tg:[],crit:80,side:0,shuf:0,rot:0,num:1,fin:0,full:0,v:0};
 const JTAGS=['星','小目','高目','目外し','三三','その他'];
 const jday0=()=>({n:0,ok:0,f:0,fok:0,t:0,mv:0,mok:0,seen:{},wr:{},bk:{},base:{}});
 function jEnsure(){if(!JD||JD.d!==today()){JD={d:today(),f:jday0(),r:jday0()};for(const m of['f','r'])JS[m]=null;if(jq){Object.assign(jq,{day:today(),n:0,ok:0,f:0,fok:0,mv:0,mok:0,t:0,re:[]});jDue()}}}
@@ -872,11 +872,22 @@ function jFork(){
   const c=jc;let R=null,d=-1;for(const r of c.req)if(!r.dn){const n=jLcp(r.m,c.path);if(n>d){d=n;R=r}}
   const own=(d%2?jOP[c.col0]:c.col0)===c.pl,at=c.path.slice(0,d),left=new Set(c.req.filter(r=>!r.dn&&r.m.length>d&&jLcp(r.m,at)===d).map(r=>r.m[d])).size,dn=c.req.filter(r=>r.dn).length;
   const wasOpt=!!c.opt,on=c.ls>=0?esc(jZ(c,c.ls)):'';c.br={d,own,left,opt:wasOpt};c.want=null;c.hint=null;c.opt=null;jHalt();
-  jSay((wasOpt?`<b class="ok">○</b> ${on}も正解です。`:`<b class="ok">○</b> 分岐 ${dn}/${c.req.length} まで終わり。`)+(own?`分かれ道に戻ります。本のおすすめは${wasOpt?'':'あと'}${left}つあります。`:'次は相手が別の手を打ちます。'),true);jShow();
-  if(JC.fin)jFinT=setTimeout(()=>{if(jc===c&&c.br&&$('jv').classList.contains('hide'))jBack()},Math.max(900,JC.fin));
+  c.br.msg=(wasOpt?`<b class="ok">○</b> ${on}も正解です。`:`<b class="ok">○</b> 分岐 ${dn}/${c.req.length} まで終わり。`)+(own?`次は分かれ道から。本のおすすめは${wasOpt?'':'あと'}${left}つあります。`:'次は相手が別の手を打ちます。')+'盤をタップすると進みます。';
+  jSay(c.br.msg,true);jShow();jRvGo(c);
 }
+// 振り返り: 最初の形に戻して、いま打った手順を1秒で完成形まで並べる(rvp=再生中, rv=再生中の盤)。途中のタップで完成形まで飛ばす
+const RV_WAIT=350,RV_MS=1000;
+function jRvGo(c,then){
+  const S=c.seq,t0=performance.now()+RV_WAIT;if(!S.length){then&&then();return}c.rvp=1;c.rvt=then||null;
+  const f=()=>{if(jc!==c||!c.rvp)return;const t=performance.now()-t0;
+    if(t>=0){const n=Math.min(S.length,Math.floor(t/RV_MS*S.length));if(n>=S.length){jRvEnd(c);return}
+      if(!c.rv||c.rv.n!==n){c.rv=c.rv||{st:new Map(c.st0),n:0};while(c.rv.n<n){const[k,v]=S[c.rv.n++];jPlay(c.rv.st,k,v)}jDraw()}}
+    requestAnimationFrame(f)};
+  requestAnimationFrame(f);
+}
+function jRvEnd(c){if(!c.rvp)return;const g=c.rvt;c.rvp=0;c.rv=null;c.rvt=null;if(jc===c){jDraw();if(g)g()}}
 function jBack(){
-  clearTimeout(jFinT);const c=jc,b=c&&c.br;if(!b)return;const mv=c.path.slice(0,b.d);c.br=0;
+  clearTimeout(jFinT);const c=jc,b=c&&c.br;if(!b)return;const mv=c.path.slice(0,b.d);c.br=0;c.rvp=0;c.rv=null;
   Object.assign(c,{st:new Map(c.st0),seq:[],path:[],node:c.node0,col:c.col0,vis:new Set(),rw:1});for(const k of mv)jMove(c,k);c.rw=0;
   jSay(b.own?`本のおすすめは${b.opt?'':'あと'}${b.left}つあります。「済」以外の手を打ってください。`:'');jGo();jStep();
 }
@@ -891,7 +902,7 @@ const jRec=c=>({u:c.u,pl:c.pl,node0:c.node0,bi:c.bi,col0:c.col0,fol:c.path.slice
 const jPush=c=>{jHis.push(jRec(c));if(jHis.length>30)jHis.shift()};
 const jZ=(c,i)=>{const l=c.t.ln[i];return l?`${l[0]}「${l[1]}」`:''};
 function jTap(k){
-  const c=jc;if(!c)return;if(c.br){jBack();return}if(c.fin){if(!c.rev)jNext();else jSay(c.note||'',true);return}
+  const c=jc;if(!c)return;if(c.rvp){jRvEnd(c);return}if(c.br){jBack();return}if(c.fin){if(!c.rev)jNext();else jSay(c.note||'',true);return}
   if(!k||c.st.has(k))return;
   const mine=jMine(c),e=jEdges(c).find(x=>x[0]===k),tr=c.tr.get(c.node),soft=(h,ln=-1)=>{jSay(h,true,ln);c.hint=c.hint||{};c.hint.soft=k;jDraw()};
   let ok=c.want.includes(k),t,ln=-1;
@@ -914,8 +925,9 @@ function jFinish(){
   const c=jc;c.fin=1;c.want=null;c.hint=null;const good=c.mv-c.miss,rt=c.mv?good/c.mv*100:100,ok=c.mv?(JC.crit>=100?!c.miss:rt>=JC.crit):true;
   const l=c.ls>=0?c.t.ln[c.ls]:null,nm=c.u.rq&&c.u.fg.length>1?`分岐 ${c.req.length}本（${jFg(c.u)}）`:l?jZ(c,c.ls):'';
   c.note=`<b class="${ok?'ok':'ng'}">${ok?'○ できました':'✕ もう一度'}</b>　着手 ${good}/${c.mv}　${esc(nm)}`;
-  if(!c.rev&&c.mv){jGrade(ok,jDt(c),c.mv,good);if(JC.fin)jFinT=setTimeout(()=>{if(jc===c&&$('jv').classList.contains('hide'))jNext()},JC.fin)}
+  if(!c.rev&&c.mv){jGrade(ok,jDt(c),c.mv,good);}
   jSay(c.note,true);jShow();
+  const g=!c.rev&&c.mv&&JC.fin;jRvGo(c,()=>{if(g)jFinT=setTimeout(()=>{if(jc===c&&$('jv').classList.contains('hide'))jNext()},JC.fin)});
   $('jcv').animate&&$('jcv').animate([{boxShadow:`0 0 0 6px ${ok?'#2f7d4f':'#d2392b'}`},{boxShadow:`0 0 0 6px ${ok?'#2f7d4f':'#d2392b'}`,offset:.75},{boxShadow:'0 0 0 6px #0000'}],{duration:450});
 }
 const jDt=c=>(c.act+(c.seg?performance.now()-c.seg:0))/1000;
@@ -944,7 +956,7 @@ function jShow(){ // 画面の文字とボタン
 }
 $('jPrev').onclick=()=>{const c=jc;if(!c&&!jHis.length)return;clearTimeout(jFinT);if(c&&!c.rev){jHalt();jHold=c;jIx=jHis.length}if(jIx<=0)return;jIx--;const r=jHis[jIx];$('jDone').classList.add('hide');$('jcv').classList.remove('hide');$('jd').classList.remove('fin');jc=jNew(r.u,r);jSay('');jRegion();jStep()};
 $('jFwd').onclick=()=>{if(!jc||!jc.rev)return;if(jIx<jHis.length-1){jIx++;const r=jHis[jIx];jc=jNew(r.u,r);jSay('');jRegion();jStep();return}
-  jIx=jHis.length;jc=jHold;jHold=null;if(!jc){jNext();return}if(jc.br){jRegion();jBack();return}if(!jc.fin)jGo();jSay(jc.fin?jc.note:'',true);jRegion();jShow()};
+  jIx=jHis.length;jc=jHold;jHold=null;if(!jc){jNext();return}if(jc.br){jRvEnd(jc);jSay(jc.br.msg,true);jRegion();jShow();return}if(jc.rvp){jc.rvt=null;jRvEnd(jc)}if(!jc.fin)jGo();jSay(jc.fin?jc.note:'',true);jRegion();jShow()};
 $('jEnd').onclick=()=>{if(jc&&jc.br){jBack();return}if(jc&&jc.fin&&!jc.rev){jNext();return}jClose()};
 function jClose(){clearTimeout(jFinT);if(jq){jSave();JS[jq.mode]=jSnap()}jq=null;jc=null;jHold=null;$('jd').classList.add('hide');$('home').classList.remove('hide');jHomeR()}
 $('jHome').onclick=jClose;
@@ -999,12 +1011,13 @@ function jDraw(){
   for(const a of[3,9,15])for(const b of[3,9,15]){g.beginPath();g.arc(X(a),Y(b),cell*.1,0,7);g.fill()}
   const inn=([x,y])=>x>lx-1.2&&x<hx+1.2&&y>ly-1.2&&y<hy+1.2;
   const stone=([x,y],col,al=1)=>{const px=X(x),py=Y(y),r=cell*.47;g.globalAlpha=al;const gr=g.createRadialGradient(px-r*.35,py-r*.35,r*.1,px,py,r);if(col==='B'){gr.addColorStop(0,'#555');gr.addColorStop(1,'#0b0b0b')}else{gr.addColorStop(0,'#fff');gr.addColorStop(1,'#d6d0c4')}g.fillStyle=gr;g.beginPath();g.arc(px,py,r,0,7);g.fill();if(col==='W'){g.strokeStyle='#0004';g.lineWidth=1;g.stroke()}g.globalAlpha=1};
-  for(const[k,v]of c.st){const p=jT(c,k);if(inn(p))stone(p,v)}
-  const no=new Map();c.seq.forEach((s,i)=>no.set(s[0],[i+1,s[1]]));const last=c.seq.length?c.seq[c.seq.length-1][0]:null;
-  for(const[k,[n,v]]of no){if(c.st.get(k)!==v)continue;const p=jT(c,k);if(!inn(p))continue;
+  const st=c.rv?c.rv.st:c.st,sq=c.rv?c.seq.slice(0,c.rv.n):c.seq;
+  for(const[k,v]of st){const p=jT(c,k);if(inn(p))stone(p,v)}
+  const no=new Map();sq.forEach((s,i)=>no.set(s[0],[i+1,s[1]]));const last=sq.length?sq[sq.length-1][0]:null;
+  for(const[k,[n,v]]of no){if(st.get(k)!==v)continue;const p=jT(c,k);if(!inn(p))continue;
     if(JC.num){g.fillStyle=k===last?(v==='B'?'#ffb4a8':'#c62a1c'):v==='B'?'#fff':'#111';g.font=`${k===last?800:600} ${Math.round(cell*(n>9?.46:.54))}px -apple-system,system-ui,sans-serif`;g.fillText(String(n),X(p[0]),Y(p[1])+cell*.03)}
     else if(k===last){g.strokeStyle=v==='B'?'#fff':'#111';g.lineWidth=cell*.07;g.beginPath();g.arc(X(p[0]),Y(p[1]),cell*.2,0,7);g.stroke()}}
-  if(!last&&c.pre&&c.st.has(c.pre)){const p=jT(c,c.pre);if(inn(p)){const a=X(p[0]),b=Y(p[1]),r=cell*.24;g.strokeStyle=c.st.get(c.pre)==='B'?'#ffb4a8':'#c62a1c';g.lineWidth=cell*.075;g.beginPath();g.moveTo(a,b-r);g.lineTo(a+r*.9,b+r*.62);g.lineTo(a-r*.9,b+r*.62);g.closePath();g.stroke()}}
+  if(!last&&c.pre&&st.has(c.pre)){const p=jT(c,c.pre);if(inn(p)){const a=X(p[0]),b=Y(p[1]),r=cell*.24;g.strokeStyle=st.get(c.pre)==='B'?'#ffb4a8':'#c62a1c';g.lineWidth=cell*.075;g.beginPath();g.moveTo(a,b-r);g.lineTo(a+r*.9,b+r*.62);g.lineTo(a-r*.9,b+r*.62);g.closePath();g.stroke()}}
   if(!c.fin&&!c.br&&c.req&&jMine(c)&&c.want){const done=c.tr.get(c.node);if(done)for(const k of done)if(!c.st.has(k)&&!c.want.includes(k)){const p=jT(c,k);if(!inn(p))continue;stone(p,c.col,.3);g.fillStyle='#3b2a14';g.font=`700 ${Math.round(cell*.42)}px -apple-system,system-ui,sans-serif`;g.fillText('済',X(p[0]),Y(p[1])+cell*.02)}}
   const q=c.hint;if(q){
     if(q.soft&&!c.st.has(q.soft)){const p=jT(c,q.soft);if(inn(p)){stone(p,c.col,.45);g.strokeStyle='#8a6d1f';g.lineWidth=cell*.08;const r=cell*.27;g.beginPath();g.moveTo(X(p[0]),Y(p[1])-r);g.lineTo(X(p[0])+r,Y(p[1])+r*.8);g.lineTo(X(p[0])-r,Y(p[1])+r*.8);g.closePath();g.stroke()}}
@@ -1016,7 +1029,7 @@ function jDraw(){
 // 1本指は離したときに着手、2本指は拡大・縮小と移動
 const jPt=new Map();let jDown=null,jZm=null,jRaf=0;
 function jHit(cx,cy){
-  if(jc.fin){jTap('');return}const r=jcv.getBoundingClientRect(),px=cx-r.left,py=cy-r.top,G=jG;if(px<G.ox||py<G.oy||px>G.ox+G.bw||py>G.oy+G.bh)return;
+  if(jc.fin||jc.br){jTap('');return}const r=jcv.getBoundingClientRect(),px=cx-r.left,py=cy-r.top,G=jG;if(px<G.ox||py<G.oy||px>G.ox+G.bw||py>G.oy+G.bh)return;
   const x=Math.round((px-G.ox)/G.cell-G.pad+G.lx),y=Math.round((py-G.oy)/G.cell-G.pad+G.ly);if(x<0||y<0||x>18||y>18)return;
   for(let a=0;a<19;a++)for(let b=0;b<19;b++){const[p,q]=TF[jc.ti](a,b);if(p===x&&q===y){jTap(String.fromCharCode(97+a,97+b));return}}
 }
@@ -1083,7 +1096,7 @@ async function jSync(api,br,tree,say){
 }
 async function jBoot(){
   const[o,p,c,d,h,s]=await Promise.all(['joseki','jprog','jcfg','jday','jhist','jsess'].map(get));
-  JP=p||{};if(c)JC={...JC,...c};if(d)JD=d;if(h)JH={f:{},r:{},...h};if(s&&s.day===today()){JS.f=s.f||null;JS.r=s.r||null}jEnsure();if(o){jLoad(o);jMig()}jTab(CFG.tab==='j'?'j':'t');
+  JP=p||{};if(c)JC={...JC,...c};if(!JC.fv){JC.fin=0;JC.fv=1}if(d)JD=d;if(h)JH={f:{},r:{},...h};if(s&&s.day===today()){JS.f=s.f||null;JS.r=s.r||null}jEnsure();if(o){jLoad(o);jMig()}jTab(CFG.tab==='j'?'j':'t');
 }
 /* ---------- boot ---------- */
 (async()=>{
