@@ -91,6 +91,8 @@ textarea{width:100%;min-height:90px;font-size:13px;border-radius:10px;border:1px
 #jvb p{padding:40px 20px;text-align:center;color:var(--mute)}
 #jd.fin .turn,#jd.fin .foot:last-of-type{visibility:hidden}
 #jd .turn .st{border-color:var(--mute)}
+.turn>span{flex:none}
+.rvk{flex:none;background:#ff9d1c;color:#1b1712;font-weight:700;font-size:15px;line-height:1;padding:6px 10px;border-radius:7px}
 .set select{width:100%;max-width:10em}
 </style>
 <section id="home">
@@ -230,7 +232,7 @@ textarea{width:100%;min-height:90px;font-size:13px;border-radius:10px;border:1px
 <section id="drill" class="hide">
   <div class="hud"><div><b id="hN">0</b><span>/ 2000</span></div><div><b id="hP">–</b><span>問/時</span></div><div><b id="hA">–</b><span>正答</span></div></div>
   <div class="bar"><i id="tb"></i></div>
-  <div class="turn"><span class="st" id="tSt"></span><span id="tTx">黒番</span><small id="tC"></small><button id="repBtn" class="repb">1問前を報告</button></div>
+  <div class="turn"><span class="st" id="tSt"></span><span id="tTx">黒番</span><b class="rvk hide" id="tRk">復習</b><small id="tC"></small><button id="repBtn" class="repb">1問前を報告</button></div>
   <div class="bw" id="bw"><canvas id="cv"></canvas><div id="done" class="hide"><canvas id="fx"></canvas><div class="dc">
     <p class="dk">本日の課題</p><h2 class="dt">完了</h2>
     <div class="dg" id="dStats"></div>
@@ -240,7 +242,7 @@ textarea{width:100%;min-height:90px;font-size:13px;border-radius:10px;border:1px
 </section>
 <section id="jd" class="hide">
   <div class="hud"><div><b id="jhN">0</b><span id="jhL">問</span></div><div><b id="jhM">–</b><span>着手</span></div><div><b id="jhA">–</b><span>正答</span></div></div>
-  <div class="turn"><span class="st" id="jSt"></span><span id="jTx">黒番</span><small id="jC"></small><button id="jFull" class="repb">全体</button><button id="jRep" class="repb">報告</button></div>
+  <div class="turn"><span class="st" id="jSt"></span><span id="jTx">黒番</span><b class="rvk hide" id="jRk">復習</b><small id="jC"></small><button id="jFull" class="repb">全体</button><button id="jRep" class="repb">報告</button></div>
   <div class="rvb hide" id="jRv">1つ前の定石を見直し中（記録には入りません）</div>
   <div class="bw" id="jbw"><canvas id="jcv"></canvas><div id="jDone" class="hide" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center"><div class="dc">
     <p class="dk">今日の定石</p><h2 class="dt">完了</h2><div class="dg" id="jDs"></div><p class="dn" id="jDn"></p><button class="go" id="jHome">ホームへ戻る</button></div></div></div>
@@ -495,6 +497,7 @@ const mkPool=()=>P.filter(p=>CFG.sel[deckKey(p)]!==false);
 const inOrder=a=>{const ix=new Map(P.map((p,i)=>[p.id,i]));return a.sort((x,y)=>(ix.get(x)??1e9)-(ix.get(y)??1e9))};
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 // all: チェックした問題集の全問を、復習予定に関係なく出す(「最初から」用)
+const isRv=(r,w)=>!!(w||(r&&r.d<=Date.now()));
 function startSession(resume,all){
   const now=Date.now(),pool=mkPool();
   if(!pool.length){msg('問題集を1つ以上選んでください。');return}
@@ -577,7 +580,7 @@ function next(){
   $('done').classList.add('hide');$('drill').classList.remove('fin');cv.classList.remove('hide');
   region();draw();
   $('tSt').style.background=cur.col==='B'?'#111':'#f6f3ec';$('tTx').textContent=cur.col==='B'?'黒番':'白番';
-  $('tC').textContent=p.c||p.col;
+  $('tC').textContent=p.c||p.col;$('tRk').classList.toggle('hide',!isRv(PROG[p.id],DAY.wr[p.id]));
 }
 const NB=k=>{const[x,y]=k.split(',').map(Number);return[[x-1,y],[x+1,y],[x,y-1],[x,y+1]].filter(([a,b])=>a>=0&&a<19&&b>=0&&b<19).map(([a,b])=>a+','+b)};
 function play(k,c){
@@ -895,7 +898,7 @@ const jRnd=E=>{let w=Math.random()*E.reduce((a,e)=>a+(e[4]||1),0);for(const e of
 function jNext(){
   clearTimeout(jFinT);if(jc&&!jc.rev)jPush(jc);
   const id=jPick();if(!id){jEndAll();return}
-  jq.last=id;jc=jNew(JU[jq.mode].by.get(id));jIx=jHis.length;jHold=null;$('jDone').classList.add('hide');$('jcv').classList.remove('hide');$('jd').classList.remove('fin');
+  jq.last=id;jc=jNew(JU[jq.mode].by.get(id));jc.rk=isRv(JP[id],JD[jq.mode].wr[id]);jIx=jHis.length;jHold=null;$('jDone').classList.add('hide');$('jcv').classList.remove('hide');$('jd').classList.remove('fin');
   jSay('');jRegion();jStep();
 }
 const jRec=c=>({u:c.u,pl:c.pl,node0:c.node0,bi:c.bi,col0:c.col0,fol:c.path.slice(),ls:c.ls,ti:c.ti,pre:c.pre});
@@ -949,7 +952,7 @@ function jShow(){ // 画面の文字とボタン
   const turn=c.fin||c.br?c.pl:c.col;$('jSt').style.background=turn==='B'?'#111':'#f6f3ec';
   $('jTx').textContent=c.fin?'終わり':JC.side?(c.col==='B'?'黒の手':'白の手'):(c.pl==='B'?'黒番':'白番');
   $('jC').textContent=`${N>1?`分岐 ${Math.max(1,Math.min(N,dn+(c.fin||c.br?0:1)))}/${N}　`:''}${jName(c.u)}　${c.t.nm}`;
-  $('jRv').classList.toggle('hide',!c.rev);
+  $('jRv').classList.toggle('hide',!c.rev);$('jRk').classList.toggle('hide',!c.rk);
   $('jPrev').disabled=c.rev?jIx<=0:!jHis.length;$('jFwd').disabled=!c.rev;$('jFwd').textContent=c.rev&&jIx<jHis.length-1?'1つ先の定石 ▶':'元の問題へ ▶';$('jFwd').classList.toggle('hi',c.rev);
   $('jSkip').textContent=c.fin||c.br?'もう一度見る':'わからない';$('jEnd').textContent=c.br?'次の分岐へ':c.fin&&!c.rev?'次へ':'中断';$('jEnd').classList.toggle('hi',!!(c.br||(c.fin&&!c.rev)));
   if(c.seq.length)jReveal([c.seq[c.seq.length-1][0]]);jDraw();
